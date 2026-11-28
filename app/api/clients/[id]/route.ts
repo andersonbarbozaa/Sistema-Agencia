@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { getApiUser, isAdmin, hashPassword } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { calculateContractEndDate } from '@/lib/utils';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -61,17 +62,52 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     try {
       await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run();
     } catch {}
+    try {
+      await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run();
+    } catch {}
+    try {
+      await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run();
+    } catch {}
+    try {
+      await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run();
+    } catch {}
+    try {
+      await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run();
+    } catch {}
 
     const existing = await db
       .prepare('SELECT * FROM clients WHERE id = ?')
       .bind(id)
-      .first();
+      .first<any>();
 
     if (!existing) {
       return NextResponse.json({ error: 'Client not found' }, { status: 404 });
     }
 
     const body = await request.json();
+    const now = new Date().toISOString();
+
+    // Auto-calculate contract_ends_at when contract_duration_value / unit are updated
+    if ('contract_duration_value' in body || 'contract_duration_unit' in body) {
+      const val = body.contract_duration_value !== undefined ? body.contract_duration_value : existing.contract_duration_value;
+      const unit = body.contract_duration_unit !== undefined ? body.contract_duration_unit : existing.contract_duration_unit;
+      const numVal = Number(val);
+      if (!numVal || numVal <= 0 || !unit) {
+        body.contract_duration_value = null;
+        body.contract_duration_unit = null;
+        if (!('contract_ends_at' in body)) {
+          body.contract_ends_at = null;
+        }
+      } else {
+        body.contract_duration_value = numVal;
+        body.contract_duration_unit = String(unit);
+        const startAt = body.contract_starts_at || now;
+        body.contract_starts_at = startAt;
+        if (!('contract_ends_at' in body)) {
+          body.contract_ends_at = calculateContractEndDate(numVal, String(unit), startAt);
+        }
+      }
+    }
 
     // Allowed updatable fields
     const ALLOWED_FIELDS = [
@@ -93,6 +129,10 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       'responsible_user_id',
       'notes',
       'status',
+      'contract_duration_value',
+      'contract_duration_unit',
+      'contract_starts_at',
+      'contract_ends_at',
     ];
 
     // Support company_name sync
@@ -125,7 +165,6 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       );
     }
 
-    const now = new Date().toISOString();
     setClauses.push('updated_at = ?');
     values.push(now, id);
 

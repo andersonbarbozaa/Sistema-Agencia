@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { hashPassword, createSessionToken, TOKEN_COOKIE_NAME } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { calculateContractEndDate } from '@/lib/utils';
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,11 +75,76 @@ export async function POST(request: NextRequest) {
       userJobTitle = userJobTitle || (userRole === 'ADMINISTRADOR' ? 'Administrador' : userRole === 'CLIENTE' ? 'Cliente' : 'Colaborador');
       const positionId = body.position_id || null;
 
+      let finalClientId: string | null = null;
+      if (userRole === 'CLIENTE') {
+        try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run(); } catch {}
+        try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run(); } catch {}
+        try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run(); } catch {}
+        try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run(); } catch {}
+
+        const nowIso = new Date().toISOString();
+        const cVal = body.contract_duration_value ? Number(body.contract_duration_value) : null;
+        const cUnit = body.contract_duration_unit ? String(body.contract_duration_unit) : null;
+        const cStart = cVal && cUnit ? nowIso : null;
+        const cEnd = calculateContractEndDate(cVal, cUnit, nowIso);
+
+        const existingClient = await db
+          .prepare('SELECT id FROM clients WHERE lower(email) = lower(?) LIMIT 1')
+          .bind(cleanEmail)
+          .first<{ id: string }>();
+
+        if (existingClient) {
+          finalClientId = existingClient.id;
+          if (cVal && cUnit) {
+            await db
+              .prepare(`
+                UPDATE clients
+                SET contract_duration_value = ?,
+                    contract_duration_unit = ?,
+                    contract_starts_at = ?,
+                    contract_ends_at = ?,
+                    status = 'ativo',
+                    updated_at = ?
+                WHERE id = ?
+              `)
+              .bind(cVal, cUnit, cStart, cEnd, nowIso, finalClientId)
+              .run()
+              .catch(() => {});
+          }
+        } else {
+          finalClientId = 'cli_' + userId.replace(/^usr_/, '');
+          await db
+            .prepare(`
+              INSERT INTO clients (
+                id, name, email, phone, whatsapp, status,
+                contract_duration_value, contract_duration_unit, contract_starts_at, contract_ends_at,
+                workspace_id, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, 'ativo', ?, ?, ?, ?, ?, ?, ?)
+            `)
+            .bind(
+              finalClientId,
+              cleanName,
+              cleanEmail,
+              phone ? phone.trim() : null,
+              phone ? phone.trim() : null,
+              cVal,
+              cUnit,
+              cStart,
+              cEnd,
+              targetWorkspaceId,
+              nowIso,
+              nowIso
+            )
+            .run()
+            .catch(() => {});
+        }
+      }
+
       const inviteUserResult = await db
         .prepare(`
           INSERT INTO users (
-            id, name, email, password_hash, phone, role, position_id, job_title, workspace_id, status, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativo', datetime('now'), datetime('now'))
+            id, name, email, password_hash, phone, role, position_id, client_id, job_title, workspace_id, status, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativo', datetime('now'), datetime('now'))
         `)
         .bind(
           userId,
@@ -88,6 +154,7 @@ export async function POST(request: NextRequest) {
           phone ? phone.trim() : null,
           userRole,
           positionId,
+          finalClientId,
           userJobTitle,
           targetWorkspaceId
         )

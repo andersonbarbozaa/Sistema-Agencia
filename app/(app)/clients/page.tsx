@@ -34,14 +34,16 @@ import {
   MessageCircle,
   Trash2,
   Globe,
+  Clock,
 } from 'lucide-react';
 import { Client } from '@/types';
-import { formatCurrency, formatDate, cn } from '@/lib/utils';
+import { formatCurrency, formatDate, cn, formatContractDurationLabel, isContractExpired } from '@/lib/utils';
 import { useSessionState } from '@/lib/useSessionState';
 import ConfirmModal from '@/components/ConfirmModal';
 import ProfileAvatarUpload from '@/components/ProfileAvatarUpload';
 import ModalPortal from '@/components/ModalPortal';
 import SafeModalBackdrop from '@/components/SafeModalBackdrop';
+import ContractDurationSelector from '@/components/ContractDurationSelector';
 
 async function compressClientImage(file: File, maxSize = 256): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -245,6 +247,8 @@ export default function ClientsPage() {
     email: '',
     password: '',
     phone: '',
+    contract_duration_value: null as number | null,
+    contract_duration_unit: 'mes' as string | null,
   });
   const [createdPortalUser, setCreatedPortalUser] = useState<any | null>(null);
   const [portalUsers, setPortalUsers] = useState<Record<string, any[]>>({});
@@ -286,6 +290,8 @@ export default function ClientsPage() {
     website: '',
     notes: '',
     social_links: [] as SocialLinkItem[],
+    contract_duration_value: null as number | null,
+    contract_duration_unit: 'mes' as string | null,
   });
   const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [initialEditClientState, setInitialEditClientState] = useState('');
@@ -327,6 +333,8 @@ export default function ClientsPage() {
         website: '',
         notes: '',
         social_links: [],
+        contract_duration_value: null,
+        contract_duration_unit: 'mes',
       });
     };
 
@@ -473,6 +481,8 @@ export default function ClientsPage() {
       email: targetClient?.email || '',
       password: randomPass,
       phone: targetClient?.whatsapp || targetClient?.phone || '',
+      contract_duration_value: targetClient?.contract_duration_value ? Number(targetClient.contract_duration_value) : null,
+      contract_duration_unit: targetClient?.contract_duration_unit || 'mes',
     });
     setShowPassword(false);
     setShowPortalUserModal(true);
@@ -618,6 +628,8 @@ export default function ClientsPage() {
           website: '',
           notes: '',
           social_links: [],
+          contract_duration_value: null,
+          contract_duration_unit: 'mes',
         });
         fetchClients();
       } else {
@@ -650,6 +662,8 @@ export default function ClientsPage() {
     status: 'ativo',
     notes: '',
     social_links: [] as SocialLinkItem[],
+    contract_duration_value: null as number | null,
+    contract_duration_unit: 'mes' as string | null,
   });
 
   const isEditClientDirty = Boolean(initialEditClientState && JSON.stringify(editClient) !== initialEditClientState);
@@ -691,6 +705,8 @@ export default function ClientsPage() {
       status: client.status || 'ativo',
       notes: client.notes || '',
       social_links: parseSocialLinks(client),
+      contract_duration_value: client.contract_duration_value ? Number(client.contract_duration_value) : null,
+      contract_duration_unit: client.contract_duration_unit || 'mes',
     };
     setEditClient(editData);
     setInitialEditClientState(JSON.stringify(editData));
@@ -890,15 +906,30 @@ export default function ClientsPage() {
                       {client.name.charAt(0).toUpperCase()}
                     </div>
                   )}
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                    client.status === 'inativo'
-                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                      : client.status === 'arquivado'
-                      ? 'bg-gray-100 text-gray-600 border-gray-200'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  }`}>
-                    {client.status || 'Ativo'}
-                  </span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      isContractExpired(client.contract_ends_at)
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : client.status === 'inativo'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : client.status === 'arquivado'
+                        ? 'bg-gray-100 text-gray-600 border-gray-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}>
+                      {isContractExpired(client.contract_ends_at) ? 'Contrato Expirado' : (client.status || 'Ativo')}
+                    </span>
+                    {(client.contract_duration_value || client.contract_ends_at) && (
+                      <span className={cn(
+                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold',
+                        isContractExpired(client.contract_ends_at)
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-blue-50 text-blue-700'
+                      )}>
+                        <Clock size={10} />
+                        <span>{formatContractDurationLabel(client.contract_duration_value, client.contract_duration_unit, client.contract_ends_at)}</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-0.5">
@@ -1129,6 +1160,12 @@ export default function ClientsPage() {
                 Visão Geral
               </button>
               <button
+                onClick={() => setActiveTab('portal')}
+                className={`py-3 border-b-2 transition-colors ${activeTab === 'portal' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
+              >
+                Acesso & Tempo de Contrato
+              </button>
+              <button
                 onClick={() => setActiveTab('finance')}
                 className={`py-3 border-b-2 transition-colors ${activeTab === 'finance' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
               >
@@ -1208,6 +1245,22 @@ export default function ClientsPage() {
                             {selectedClient.website}
                           </a>
                         ) : '-'}
+                      </p>
+                    </div>
+                    <div className="p-3 bg-blue-50/60 border border-blue-100 rounded-xl col-span-2">
+                      <span className="text-blue-700 font-bold flex items-center gap-1.5">
+                        <Clock size={13} />
+                        <span>Tempo de Contrato / Vigência do Acesso:</span>
+                      </span>
+                      <p className={cn(
+                        'font-bold mt-1',
+                        isContractExpired(selectedClient.contract_ends_at) ? 'text-red-700' : 'text-gray-900'
+                      )}>
+                        {formatContractDurationLabel(
+                          selectedClient.contract_duration_value,
+                          selectedClient.contract_duration_unit,
+                          selectedClient.contract_ends_at
+                        )}
                       </p>
                     </div>
                     <div className="p-3 bg-gray-50 rounded-xl col-span-2 sm:col-span-3">
@@ -1304,6 +1357,33 @@ export default function ClientsPage() {
               {/* TAB 4: ACESSO AO PORTAL */}
               {activeTab === 'portal' && (
                 <div className="space-y-5">
+                  <ContractDurationSelector
+                    value={selectedClient.contract_duration_value}
+                    unit={selectedClient.contract_duration_unit}
+                    currentEndsAt={selectedClient.contract_ends_at}
+                    onChange={async (val, unit) => {
+                      try {
+                        const res = await fetch(`/api/clients/${selectedClient.id}`, {
+                          method: 'PATCH',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            contract_duration_value: val,
+                            contract_duration_unit: unit,
+                            status: 'ativo',
+                          }),
+                        });
+                        if (res.ok) {
+                          const updated = await res.json();
+                          const nextData = updated.data || {};
+                          setSelectedClient((prev: any) => ({ ...prev, ...nextData }));
+                          fetchClients();
+                        }
+                      } catch (err) {
+                        console.error('Erro ao atualizar tempo de contrato:', err);
+                      }
+                    }}
+                  />
+
                   <div className="bg-gradient-to-r from-indigo-50 to-blue-50 border border-indigo-100 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                       <div className="flex items-center gap-2">
@@ -1562,6 +1642,20 @@ export default function ClientsPage() {
                         </button>
                       </div>
                       <p className="text-[10px] text-gray-400 mt-1">O cliente é cadastrado automaticamente com a permissão CLIENTE.</p>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <ContractDurationSelector
+                        value={newClient.contract_duration_value}
+                        unit={newClient.contract_duration_unit}
+                        onChange={(val, unit) =>
+                          setNewClient((prev) => ({
+                            ...prev,
+                            contract_duration_value: val,
+                            contract_duration_unit: unit,
+                          }))
+                        }
+                      />
                     </div>
 
                     <div>
@@ -1866,6 +1960,21 @@ export default function ClientsPage() {
                       <p className="text-[10px] text-gray-400 mt-1">Ao definir senha, ela é sincronizada automaticamente em Usuários.</p>
                     </div>
 
+                    <div className="md:col-span-2">
+                      <ContractDurationSelector
+                        value={editClient.contract_duration_value}
+                        unit={editClient.contract_duration_unit}
+                        currentEndsAt={selectedClient?.contract_ends_at}
+                        onChange={(val, unit) =>
+                          setEditClient((prev) => ({
+                            ...prev,
+                            contract_duration_value: val,
+                            contract_duration_unit: unit,
+                          }))
+                        }
+                      />
+                    </div>
+
                     <div>
                       <label className="block text-xs font-semibold text-gray-700 mb-1">Telefone</label>
                       <input
@@ -2131,6 +2240,19 @@ export default function ClientsPage() {
                     className="w-full px-3 py-2 text-xs border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
+
+                <ContractDurationSelector
+                  value={portalUserForm.contract_duration_value}
+                  unit={portalUserForm.contract_duration_unit}
+                  currentEndsAt={selectedClient?.contract_ends_at}
+                  onChange={(val, unit) =>
+                    setPortalUserForm((prev) => ({
+                      ...prev,
+                      contract_duration_value: val,
+                      contract_duration_unit: unit,
+                    }))
+                  }
+                />
 
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
                   <button

@@ -13,6 +13,8 @@ function RegisterForm() {
   const roleParam = searchParams.get('role') || '';
   const positionIdParam = searchParams.get('position_id') || '';
   const jobTitleParam = searchParams.get('job_title') || '';
+  const contractValParam = searchParams.get('contract_val') || '';
+  const contractUnitParam = searchParams.get('contract_unit') || '';
 
   const [inviteWorkspace, setInviteWorkspace] = useState<{ id: string; name: string; description: string | null } | null>(null);
   const [loadingInvite, setLoadingInvite] = useState(false);
@@ -71,6 +73,8 @@ function RegisterForm() {
         payload.invite = inviteParam;
         if (roleParam) payload.role = roleParam;
         if (positionIdParam) payload.position_id = positionIdParam;
+        if (contractValParam) payload.contract_duration_value = Number(contractValParam);
+        if (contractUnitParam) payload.contract_duration_unit = contractUnitParam;
       }
 
       const res = await fetch('/api/auth/register', {

@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { email, role, position_id, job_title } = body;
+    const { email, role, position_id, job_title, contract_duration_value, contract_duration_unit } = body;
 
     if (!email || !email.trim() || !email.includes('@')) {
       return NextResponse.json({ error: 'Informe um e-mail válido para enviar o convite.' }, { status: 400 });
@@ -53,6 +53,10 @@ export async function POST(request: NextRequest) {
     });
     if (position_id) {
       params.set('position_id', position_id);
+    }
+    if (contract_duration_value && Number(contract_duration_value) > 0 && contract_duration_unit) {
+      params.set('contract_val', String(contract_duration_value));
+      params.set('contract_unit', String(contract_duration_unit));
     }
 
     const inviteUrl = `${origin}/register?${params.toString()}`;

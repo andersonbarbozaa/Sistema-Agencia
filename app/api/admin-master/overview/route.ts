@@ -39,6 +39,10 @@ export async function GET(request: NextRequest) {
     try {
       await db.prepare('ALTER TABLE workspaces ADD COLUMN trial_ends_at TEXT').run();
     } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run(); } catch {}
 
     // Busca cruzada de usuários, workspaces e status financeiro
     const usersQuery = `
@@ -52,6 +56,7 @@ export async function GET(request: NextRequest) {
         u.phone as user_phone,
         u.job_title,
         u.is_partner,
+        u.client_id,
         u.created_at as user_created_at,
         w.id as workspace_id,
         w.name as workspace_name,
@@ -59,9 +64,15 @@ export async function GET(request: NextRequest) {
         w.subscription_status,
         w.trial_ends_at,
         w.mercadopago_payment_id,
-        w.created_at as workspace_created_at
+        w.created_at as workspace_created_at,
+        c.status as client_status,
+        c.contract_duration_value,
+        c.contract_duration_unit,
+        c.contract_starts_at,
+        c.contract_ends_at
       FROM users u
       LEFT JOIN workspaces w ON u.workspace_id = w.id
+      LEFT JOIN clients c ON u.client_id = c.id
       ORDER BY u.created_at DESC
     `;
 
@@ -153,6 +164,28 @@ export async function GET(request: NextRequest) {
       if (isMaster) {
         financialStatus = 'Vitalício';
         financialBadgeColor = 'purple';
+      } else if (u.user_role === 'CLIENTE') {
+        if (u.user_status === 'inativo' || u.client_status === 'inativo' || u.client_status === 'bloqueado') {
+          financialStatus = 'Trial Expirado';
+          trialDaysRemaining = 0;
+          financialBadgeColor = 'rose';
+        } else if (u.contract_ends_at) {
+          const endMs = new Date(u.contract_ends_at).getTime();
+          const diff = endMs - now;
+          const remainingDays = Math.ceil(diff / (1000 * 60 * 60 * 24));
+          if (remainingDays > 0) {
+            financialStatus = 'Trial Ativo';
+            trialDaysRemaining = remainingDays;
+            financialBadgeColor = 'emerald';
+          } else {
+            financialStatus = 'Trial Expirado';
+            trialDaysRemaining = 0;
+            financialBadgeColor = 'rose';
+          }
+        } else {
+          financialStatus = 'Pago';
+          financialBadgeColor = 'emerald';
+        }
       } else if (u.subscription_status === 'active' || userPayment?.status === 'approved') {
         financialStatus = 'Pago';
         financialBadgeColor = 'emerald';
@@ -200,7 +233,10 @@ export async function GET(request: NextRequest) {
           name: u.workspace_name || 'PixelCraft Studio',
           plan_type: u.plan_type || 'individual',
           subscription_status: isMaster ? 'active' : u.subscription_status || 'trial',
-          trial_ends_at: u.trial_ends_at,
+          trial_ends_at: u.user_role === 'CLIENTE' ? (u.contract_ends_at || null) : u.trial_ends_at,
+          contract_duration_value: u.contract_duration_value || null,
+          contract_duration_unit: u.contract_duration_unit || null,
+          contract_ends_at: u.contract_ends_at || null,
           created_at: u.workspace_created_at,
         },
         finance: {

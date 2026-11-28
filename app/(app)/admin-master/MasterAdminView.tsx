@@ -188,6 +188,8 @@ export default function MasterAdminView({ user }: MasterAdminViewProps) {
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityFilter, setActivityFilter] = useState<string>('all');
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
+  const [customContractVal, setCustomContractVal] = useState<string>('1');
+  const [customContractUnit, setCustomContractUnit] = useState<string>('mes');
 
   const fetchData = async () => {
     try {
@@ -263,8 +265,14 @@ export default function MasterAdminView({ user }: MasterAdminViewProps) {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Ações administrativas: Liberar acesso integral ou dar mais tempo de trial
-  const handleAdminAction = async (action: 'grant_access' | 'extend_trial' | 'suspend_access', targetUser: any, daysToAdd = 30) => {
+  // Ações administrativas: Liberar acesso integral, definir tempo de contrato ou dar mais tempo de trial
+  const handleAdminAction = async (
+    action: 'grant_access' | 'extend_trial' | 'suspend_access' | 'set_contract_duration',
+    targetUser: any,
+    daysToAdd = 30,
+    durationValue?: number,
+    durationUnit?: string
+  ) => {
     try {
       setActionLoading(true);
       const res = await fetch('/api/admin-master/actions', {
@@ -275,6 +283,8 @@ export default function MasterAdminView({ user }: MasterAdminViewProps) {
           userId: targetUser.id,
           workspaceId: targetUser.workspace?.id,
           days: daysToAdd,
+          durationValue,
+          durationUnit,
         }),
       });
 
@@ -1436,10 +1446,95 @@ export default function MasterAdminView({ user }: MasterAdminViewProps) {
                       </button>
                     </div>
 
-                    {/* Extensão de Trial */}
+                    {/* Tempo de Contrato (1 mês, 3 meses, 5 meses, 1 ano ou valor personalizado em dia, semana, mês ou ano) */}
+                    <div className="pt-3 border-t border-gray-200/70 space-y-2.5">
+                      <span className="text-[11px] font-bold text-gray-800 block">
+                        Definir Tempo de Contrato (Mantém o cliente ativo pelo período e bloqueia ao expirar):
+                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleAdminAction('set_contract_duration', selectedUser, 30, 1, 'mes')}
+                          disabled={actionLoading}
+                          className="py-2 bg-white border border-gray-200 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 rounded-xl text-xs font-bold text-gray-700 transition-all shadow-2xs cursor-pointer"
+                        >
+                          1 mês
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAdminAction('set_contract_duration', selectedUser, 90, 3, 'mes')}
+                          disabled={actionLoading}
+                          className="py-2 bg-white border border-gray-200 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 rounded-xl text-xs font-bold text-gray-700 transition-all shadow-2xs cursor-pointer"
+                        >
+                          3 meses
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAdminAction('set_contract_duration', selectedUser, 150, 5, 'mes')}
+                          disabled={actionLoading}
+                          className="py-2 bg-white border border-gray-200 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 rounded-xl text-xs font-bold text-gray-700 transition-all shadow-2xs cursor-pointer"
+                        >
+                          5 meses
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAdminAction('set_contract_duration', selectedUser, 365, 1, 'ano')}
+                          disabled={actionLoading}
+                          className="py-2 bg-white border border-gray-200 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 rounded-xl text-xs font-bold text-gray-700 transition-all shadow-2xs cursor-pointer"
+                        >
+                          1 ano
+                        </button>
+                      </div>
+
+                      {/* Valor personalizado */}
+                      <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-2">
+                        <span className="text-[11px] font-semibold text-gray-600 shrink-0">
+                          Ou digite um valor:
+                        </span>
+                        <div className="flex items-center gap-2 flex-1">
+                          <input
+                            type="number"
+                            min={1}
+                            max={999}
+                            value={customContractVal}
+                            onChange={(e) => setCustomContractVal(e.target.value)}
+                            placeholder="Valor"
+                            className="w-24 px-3 py-1.5 bg-white border border-gray-300 rounded-xl text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                          <select
+                            value={customContractUnit}
+                            onChange={(e) => setCustomContractUnit(e.target.value)}
+                            className="px-3 py-1.5 bg-white border border-gray-300 rounded-xl text-xs font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                          >
+                            <option value="dia">Dia(s)</option>
+                            <option value="semana">Semana(s)</option>
+                            <option value="mes">Mês(es)</option>
+                            <option value="ano">Ano(s)</option>
+                          </select>
+                          <button
+                            type="button"
+                            disabled={actionLoading || !customContractVal || Number(customContractVal) <= 0}
+                            onClick={() =>
+                              handleAdminAction(
+                                'set_contract_duration',
+                                selectedUser,
+                                30,
+                                Number(customContractVal),
+                                customContractUnit
+                              )
+                            }
+                            className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-all shadow-xs cursor-pointer"
+                          >
+                            Aplicar Contrato
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Extensão Rápida */}
                     <div className="pt-2 border-t border-gray-200/70 space-y-1.5">
                       <span className="text-[11px] font-semibold text-gray-700 block">
-                        Conceder mais tempo de teste grátis (Trial):
+                        Adicionar dias extras ao período atual:
                       </span>
                       <div className="flex items-center gap-2">
                         <button

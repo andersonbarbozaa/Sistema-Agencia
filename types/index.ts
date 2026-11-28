@@ -67,7 +67,11 @@ export interface Client {
   responsible_name?: string | null;
   notes?: string | null;
   avatar_url?: string | null;
-  status: 'ativo' | 'arquivado' | 'inativo';
+  status: 'ativo' | 'arquivado' | 'inativo' | 'bloqueado';
+  contract_duration_value?: number | null;
+  contract_duration_unit?: 'dia' | 'semana' | 'mes' | 'ano' | string | null;
+  contract_starts_at?: string | null;
+  contract_ends_at?: string | null;
   created_at: string;
   updated_at: string;
 }

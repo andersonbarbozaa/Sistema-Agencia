@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { getApiUser, isAdmin, hashPassword } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { calculateContractEndDate } from '@/lib/utils';
 
 // ─── GET /api/clients ────────────────────────────────────────────────────────
 // List clients with cursor-based pagination, optional search and status filter.
@@ -37,6 +38,18 @@ export async function GET(request: Request) {
     } catch {}
     try {
       await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run();
+    } catch {}
+    try {
+      await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run();
+    } catch {}
+    try {
+      await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run();
+    } catch {}
+    try {
+      await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run();
+    } catch {}
+    try {
+      await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run();
     } catch {}
 
     // Auto-sync: Ensure all users with role 'CLIENTE' exist as clients in clients table
@@ -235,6 +248,9 @@ export async function POST(request: Request) {
     const social_links        = body.social_links ? (typeof body.social_links === 'string' ? body.social_links : JSON.stringify(body.social_links)) : null;
     const status              = body.status              ?? 'ativo';
 
+    const contract_duration_value = body.contract_duration_value ? Number(body.contract_duration_value) : null;
+    const contract_duration_unit  = body.contract_duration_unit ? String(body.contract_duration_unit) : null;
+
     // Generate ID
     const id =
       'cli_' +
@@ -242,8 +258,17 @@ export async function POST(request: Request) {
       Date.now().toString(36);
 
     const now = new Date().toISOString();
+    const contract_starts_at = body.contract_starts_at || (contract_duration_value && contract_duration_unit ? now : null);
+    const contract_ends_at = body.contract_ends_at !== undefined
+      ? body.contract_ends_at
+      : calculateContractEndDate(contract_duration_value, contract_duration_unit, contract_starts_at || now);
 
     const db = await getDb();
+
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run(); } catch {}
 
     const wsId = user.workspace_id || 'ws_default';
 
@@ -253,8 +278,10 @@ export async function POST(request: Request) {
           `INSERT INTO clients (
              id, name, company_name, corporate_name, trade_name, avatar_url, document,
              email, phone, whatsapp, address, city, state, website, instagram,
-             responsible_user_id, notes, status, social_links, workspace_id, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             responsible_user_id, notes, status, social_links,
+             contract_duration_value, contract_duration_unit, contract_starts_at, contract_ends_at,
+             workspace_id, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           id,
@@ -276,6 +303,10 @@ export async function POST(request: Request) {
           notes,
           status,
           social_links,
+          contract_duration_value,
+          contract_duration_unit,
+          contract_starts_at,
+          contract_ends_at,
           wsId,
           now,
           now

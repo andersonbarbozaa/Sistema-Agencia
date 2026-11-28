@@ -54,7 +54,8 @@ import {
   MapPin,
 } from 'lucide-react';
 import { Position, TaskCategory, FinancialCategory, BankAccount, CRMWhatsAppTemplate, CRMCity, CRMSegment } from '@/types';
-import { formatCurrency, cn } from '@/lib/utils';
+import { formatCurrency, cn, formatContractDurationLabel, isContractExpired } from '@/lib/utils';
+import ContractDurationSelector from '@/components/ContractDurationSelector';
 import { TextFormatPreset, DEFAULT_TEXT_PRESETS, isDefaultOrRemovedPreset } from '@/components/RichTextEditor';
 import { DEFAULT_WHATSAPP_TEMPLATES, parseWhatsAppTemplates, formatWhatsAppTemplate } from '@/lib/whatsapp-templates';
 
@@ -461,6 +462,8 @@ function SettingsContent() {
     email: '',
     role: 'COLABORADOR',
     position_id: '',
+    contract_duration_value: null as number | null,
+    contract_duration_unit: 'mes' as string | null,
   });
   const [inviteSending, setInviteSending] = useState(false);
   const [inviteResult, setInviteResult] = useState<{ message: string; invite_url: string; email_sent: boolean } | null>(null);
@@ -477,6 +480,8 @@ function SettingsContent() {
     client_id: '',
     is_partner: 0,
     status: 'ativo',
+    contract_duration_value: null as number | null,
+    contract_duration_unit: 'mes' as string | null,
   });
 
   const [editingUser, setEditingUser] = useState<any | null>(null);
@@ -491,6 +496,8 @@ function SettingsContent() {
     is_partner: 0,
     status: 'ativo',
     new_password: '',
+    contract_duration_value: null as number | null,
+    contract_duration_unit: 'mes' as string | null,
   });
 
   // POSITION (CARGO) MODALS
@@ -1154,6 +1161,8 @@ function SettingsContent() {
           role: inviteForm.role,
           position_id: inviteForm.position_id || null,
           job_title: selectedPos?.name || (inviteForm.role === 'ADMINISTRADOR' ? 'Administrador' : inviteForm.role === 'CLIENTE' ? 'Cliente' : 'Colaborador'),
+          contract_duration_value: inviteForm.role === 'CLIENTE' ? inviteForm.contract_duration_value : null,
+          contract_duration_unit: inviteForm.role === 'CLIENTE' ? inviteForm.contract_duration_unit : null,
         }),
       });
 
@@ -1259,6 +1268,8 @@ function SettingsContent() {
           client_id: '',
           is_partner: 0,
           status: 'ativo',
+          contract_duration_value: null,
+          contract_duration_unit: 'mes',
         });
         await fetchData();
       } else {
@@ -1275,6 +1286,9 @@ function SettingsContent() {
   const openEditUser = (user: any, editMode = false) => {
     setEditingUser(user);
     setIsUserEditMode(editMode);
+    const linkedCli = clients.find((c) => c.id === user.client_id);
+    const cVal = user.contract_duration_value ?? linkedCli?.contract_duration_value ?? null;
+    const cUnit = user.contract_duration_unit ?? linkedCli?.contract_duration_unit ?? 'mes';
     setEditUserForm({
       name: user.name || '',
       email: user.email || '',
@@ -1285,6 +1299,8 @@ function SettingsContent() {
       is_partner: user.is_partner ? 1 : 0,
       status: user.status || 'ativo',
       new_password: '',
+      contract_duration_value: cVal ? Number(cVal) : null,
+      contract_duration_unit: cUnit || 'mes',
     });
   };
 
@@ -1302,9 +1318,11 @@ function SettingsContent() {
         client_id: editUserForm.client_id || null,
         is_partner: editUserForm.is_partner,
         status: editUserForm.status,
+        contract_duration_value: editUserForm.contract_duration_value,
+        contract_duration_unit: editUserForm.contract_duration_unit,
       };
       if (editUserForm.new_password) {
-        payload.password = editUserForm.new_password;
+        payload.new_password = editUserForm.new_password;
       }
 
       const res = await fetch(`/api/users/${editingUser.id}`, {
@@ -4476,7 +4494,7 @@ function SettingsContent() {
                       type="button"
                       onClick={() => {
                         setInviteResult(null);
-                        setInviteForm({ email: '', role: 'COLABORADOR', position_id: '' });
+                        setInviteForm({ email: '', role: 'COLABORADOR', position_id: '', contract_duration_value: null, contract_duration_unit: 'mes' });
                         setShowInviteModal(false);
                       }}
                       className="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-semibold"
@@ -4534,6 +4552,20 @@ function SettingsContent() {
                     ))}
                   </select>
                 </div>
+
+                {inviteForm.role === 'CLIENTE' && (
+                  <ContractDurationSelector
+                    value={inviteForm.contract_duration_value}
+                    unit={inviteForm.contract_duration_unit}
+                    onChange={(val, unit) =>
+                      setInviteForm((prev) => ({
+                        ...prev,
+                        contract_duration_value: val,
+                        contract_duration_unit: unit,
+                      }))
+                    }
+                  />
+                )}
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
                   <button
@@ -4644,23 +4676,37 @@ function SettingsContent() {
               </div>
 
               {newUser.role === 'CLIENTE' && (
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Cliente Vinculado</label>
-                  <select
-                    value={newUser.client_id}
-                    onChange={(e) => setNewUser({ ...newUser, client_id: e.target.value })}
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="">Criar novo cliente automaticamente</option>
-                    {clients.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.company_name ? `${c.company_name} — ${c.name}` : c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[10px] text-gray-400 mt-1">
-                    Se não selecionar um cliente existente, ele será cadastrado automaticamente em &ldquo;Clientes&rdquo;.
-                  </p>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Cliente Vinculado</label>
+                    <select
+                      value={newUser.client_id}
+                      onChange={(e) => setNewUser({ ...newUser, client_id: e.target.value })}
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Criar novo cliente automaticamente</option>
+                      {clients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.company_name ? `${c.company_name} — ${c.name}` : c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      Se não selecionar um cliente existente, ele será cadastrado automaticamente em &ldquo;Clientes&rdquo;.
+                    </p>
+                  </div>
+
+                  <ContractDurationSelector
+                    value={newUser.contract_duration_value}
+                    unit={newUser.contract_duration_unit}
+                    onChange={(val, unit) =>
+                      setNewUser((prev) => ({
+                        ...prev,
+                        contract_duration_value: val,
+                        contract_duration_unit: unit,
+                      }))
+                    }
+                  />
                 </div>
               )}
 
@@ -4806,20 +4852,36 @@ function SettingsContent() {
                   </div>
 
                   {editingUser.role === 'CLIENTE' && (
-                    <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl sm:col-span-2">
-                      <span className="block text-[11px] font-semibold text-gray-500 mb-1">Cliente Vinculado</span>
-                      <span className="font-semibold text-gray-900">
-                        {(() => {
-                          const linkedClient = clients.find((c) => c.id === editingUser.client_id);
-                          if (linkedClient) {
-                            return linkedClient.company_name
-                              ? `${linkedClient.company_name} — ${linkedClient.name}`
-                              : linkedClient.name;
-                          }
-                          return 'Cliente próprio (sincronizado automaticamente)';
-                        })()}
-                      </span>
-                    </div>
+                    <>
+                      <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl sm:col-span-2">
+                        <span className="block text-[11px] font-semibold text-gray-500 mb-1">Cliente Vinculado</span>
+                        <span className="font-semibold text-gray-900">
+                          {(() => {
+                            const linkedClient = clients.find((c) => c.id === editingUser.client_id);
+                            if (linkedClient) {
+                              return linkedClient.company_name
+                                ? `${linkedClient.company_name} — ${linkedClient.name}`
+                                : linkedClient.name;
+                            }
+                            return 'Cliente próprio (sincronizado automaticamente)';
+                          })()}
+                        </span>
+                      </div>
+
+                      <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl sm:col-span-2">
+                        <span className="block text-[11px] font-bold text-blue-700 mb-1">Tempo de Contrato (Vigência do Acesso)</span>
+                        <span className={cn(
+                          'font-bold text-xs',
+                          isContractExpired(editingUser.contract_ends_at) ? 'text-red-700' : 'text-gray-900'
+                        )}>
+                          {formatContractDurationLabel(
+                            editingUser.contract_duration_value,
+                            editingUser.contract_duration_unit,
+                            editingUser.contract_ends_at
+                          )}
+                        </span>
+                      </div>
+                    </>
                   )}
                 </div>
 
@@ -4885,20 +4947,35 @@ function SettingsContent() {
                 </div>
 
                 {editUserForm.role === 'CLIENTE' && (
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Cliente Vinculado</label>
-                    <select
-                      value={editUserForm.client_id || ''}
-                      onChange={(e) => setEditUserForm({ ...editUserForm, client_id: e.target.value })}
-                      className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="">Cliente próprio (sincronizado automaticamente)</option>
-                      {clients.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.company_name ? `${c.company_name} — ${c.name}` : c.name}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Cliente Vinculado</label>
+                      <select
+                        value={editUserForm.client_id || ''}
+                        onChange={(e) => setEditUserForm({ ...editUserForm, client_id: e.target.value })}
+                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">Cliente próprio (sincronizado automaticamente)</option>
+                        {clients.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.company_name ? `${c.company_name} — ${c.name}` : c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <ContractDurationSelector
+                      value={editUserForm.contract_duration_value}
+                      unit={editUserForm.contract_duration_unit}
+                      currentEndsAt={editingUser?.contract_ends_at}
+                      onChange={(val, unit) =>
+                        setEditUserForm((prev) => ({
+                          ...prev,
+                          contract_duration_value: val,
+                          contract_duration_unit: unit,
+                        }))
+                      }
+                    />
                   </div>
                 )}
 

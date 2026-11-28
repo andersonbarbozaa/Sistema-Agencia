@@ -308,6 +308,10 @@ function getLocalDatabase(): D1DatabaseInterface {
     try { sqlite.exec('ALTER TABLE clients ADD COLUMN company_name TEXT'); } catch {}
     try { sqlite.exec('ALTER TABLE clients ADD COLUMN avatar_url TEXT'); } catch {}
     try { sqlite.exec('ALTER TABLE clients ADD COLUMN social_links TEXT'); } catch {}
+    try { sqlite.exec('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER'); } catch {}
+    try { sqlite.exec('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT'); } catch {}
+    try { sqlite.exec('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT'); } catch {}
+    try { sqlite.exec('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT'); } catch {}
     try { sqlite.exec('ALTER TABLE workspaces ADD COLUMN logo_url TEXT'); } catch {}
 
     localDbInstance = {

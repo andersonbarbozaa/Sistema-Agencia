@@ -4,6 +4,7 @@ import { getDb } from '@/lib/db';
 import { getApiUser } from '@/lib/auth';
 import { hashPassword, verifyPassword } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { calculateContractEndDate } from '@/lib/utils';
 
 // GET /api/users/[id] - Get user (admin or self)
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -125,22 +126,29 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       }
     }
 
-    if (updates.length === 0) {
+    if (updates.length === 0 && !('contract_duration_value' in body) && !('contract_duration_unit' in body)) {
       return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 });
     }
 
     const now = new Date().toISOString();
-    updates.push('updated_at = ?');
-    values.push(now, id);
+    if (updates.length > 0) {
+      updates.push('updated_at = ?');
+      values.push(now, id);
 
-    await db
-      .prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`)
-      .bind(...values)
-      .run();
+      await db
+        .prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`)
+        .bind(...values)
+        .run();
+    }
 
     // If the updated user is a CLIENTE, ensure they appear in clients table
     const targetRole = body.role || (existing as any).role;
     if (targetRole === 'CLIENTE') {
+      try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run(); } catch {}
+      try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run(); } catch {}
+      try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run(); } catch {}
+      try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run(); } catch {}
+
       const currentUserRecord = await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<any>();
       if (currentUserRecord) {
         let cliId = currentUserRecord.client_id;
@@ -155,12 +163,21 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             await db.prepare('UPDATE users SET client_id = ? WHERE id = ?').bind(cliId, id).run();
           }
         }
+
+        const hasContractUpdate = 'contract_duration_value' in body || 'contract_duration_unit' in body;
+        const cVal = body.contract_duration_value ? Number(body.contract_duration_value) : null;
+        const cUnit = body.contract_duration_unit ? String(body.contract_duration_unit) : null;
+        const cStart = cVal && cUnit ? now : null;
+        const cEnd = calculateContractEndDate(cVal, cUnit, now);
+
         if (!clientExists) {
           cliId = 'cli_' + id.replace(/^usr_/, '');
           await db.prepare(`
             INSERT INTO clients (
-              id, name, email, phone, whatsapp, avatar_url, status, workspace_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              id, name, email, phone, whatsapp, avatar_url, status,
+              contract_duration_value, contract_duration_unit, contract_starts_at, contract_ends_at,
+              workspace_id, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `).bind(
             cliId,
             currentUserRecord.name || 'Cliente',
@@ -169,6 +186,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             currentUserRecord.phone || null,
             currentUserRecord.avatar_url || null,
             currentUserRecord.status || 'ativo',
+            cVal,
+            cUnit,
+            cStart,
+            cEnd,
             currentUserRecord.workspace_id || 'ws_default',
             now,
             now
@@ -195,6 +216,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             cliId,
             currentUserRecord.email || ''
           ).run();
+
+          if (hasContractUpdate) {
+            await db.prepare(`
+              UPDATE clients
+              SET contract_duration_value = ?,
+                  contract_duration_unit = ?,
+                  contract_starts_at = ?,
+                  contract_ends_at = ?,
+                  updated_at = ?
+              WHERE id = ?
+            `).bind(cVal, cUnit, cStart, cEnd, now, cliId).run().catch(() => {});
+          }
         }
       }
     }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { getApiUser, hashPassword } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { calculateContractEndDate } from '@/lib/utils';
 
 // GET /api/clients/portal-user?client_id=...
 export async function GET(request: NextRequest) {
@@ -14,11 +15,17 @@ export async function GET(request: NextRequest) {
     const clientId = searchParams.get('client_id');
 
     const db = getDb();
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run(); } catch {}
+
     const wsId = user.workspace_id || 'ws_default';
 
     let query = `
       SELECT u.id, u.name, u.email, u.phone, u.status, u.client_id, u.created_at, u.updated_at,
-             c.name as client_name
+             c.name as client_name,
+             c.contract_duration_value, c.contract_duration_unit, c.contract_starts_at, c.contract_ends_at
       FROM users u
       LEFT JOIN clients c ON c.id = u.client_id
       WHERE u.role = 'CLIENTE'
@@ -49,7 +56,7 @@ export async function POST(request: NextRequest) {
     if (currentUser.role === 'CLIENTE') return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
 
     const body = await request.json();
-    const { client_id, name, email, password, phone } = body;
+    const { client_id, name, email, password, phone, contract_duration_value, contract_duration_unit } = body;
 
     if (!client_id || !email || !password) {
       return NextResponse.json(
@@ -67,12 +74,54 @@ export async function POST(request: NextRequest) {
 
     const cleanEmail = email.trim().toLowerCase();
     const db = getDb();
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run(); } catch {}
+
     const wsId = currentUser.workspace_id || 'ws_default';
 
     // Verify client exists
     const client = await db.prepare('SELECT id, name FROM clients WHERE id = ?').bind(client_id).first<any>();
     if (!client) {
       return NextResponse.json({ error: 'Cliente não encontrado.' }, { status: 404 });
+    }
+
+    const now = new Date().toISOString();
+
+    if (contract_duration_value !== undefined && contract_duration_unit !== undefined) {
+      const numVal = Number(contract_duration_value);
+      if (numVal > 0 && contract_duration_unit) {
+        const endsAt = calculateContractEndDate(numVal, contract_duration_unit, now);
+        await db
+          .prepare(`
+            UPDATE clients
+            SET contract_duration_value = ?,
+                contract_duration_unit = ?,
+                contract_starts_at = ?,
+                contract_ends_at = ?,
+                status = 'ativo',
+                updated_at = ?
+            WHERE id = ?
+          `)
+          .bind(numVal, String(contract_duration_unit), now, endsAt, now, client_id)
+          .run()
+          .catch(() => {});
+      } else {
+        await db
+          .prepare(`
+            UPDATE clients
+            SET contract_duration_value = NULL,
+                contract_duration_unit = NULL,
+                contract_ends_at = NULL,
+                status = 'ativo',
+                updated_at = ?
+            WHERE id = ?
+          `)
+          .bind(now, client_id)
+          .run()
+          .catch(() => {});
+      }
     }
 
     // Check duplicate email
@@ -89,7 +138,6 @@ export async function POST(request: NextRequest) {
     }
 
     const id = 'usr_cli_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    const now = new Date().toISOString();
     const hashedPassword = await hashPassword(password);
     const resolvedName = (name && name.trim()) ? name.trim() : client.name;
 

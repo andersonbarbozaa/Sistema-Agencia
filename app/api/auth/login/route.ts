@@ -13,9 +13,15 @@ export async function POST(request: Request) {
     }
 
     const db = getDb();
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_value INTEGER').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_duration_unit TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_starts_at TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN contract_ends_at TEXT').run(); } catch {}
+
     const user = await db
       .prepare(`
         SELECT u.*, p.name as position_name, c.name as client_name,
+               c.status as client_status, c.contract_ends_at as client_contract_ends_at,
                w.name as workspace_name, w.description as workspace_description, w.invite_code as workspace_invite_code
         FROM users u
         LEFT JOIN workspaces w ON u.workspace_id = w.id
@@ -33,6 +39,56 @@ export async function POST(request: Request) {
     const isValid = await verifyPassword(password, user.password_hash);
     if (!isValid) {
       return NextResponse.json({ error: 'Credenciais inválidas.' }, { status: 401 });
+    }
+
+    // Check if client contract is expired or blocked
+    if (user.role === 'CLIENTE') {
+      const matchedClients = await db
+        .prepare(`
+          SELECT id, name, corporate_name, trade_name, avatar_url, email, status, contract_ends_at
+          FROM clients
+          WHERE (lower(email) = lower(?) OR id = ?) AND status != 'arquivado'
+          ORDER BY name ASC
+        `)
+        .bind(user.email, user.client_id || '')
+        .all<any>();
+
+      const clientList = matchedClients.results || [];
+      const nowMs = Date.now();
+
+      if (clientList.length > 0) {
+        const activeValidClients = clientList.filter((c) => {
+          const st = (c.status || 'ativo').toLowerCase();
+          if (st === 'inativo' || st === 'bloqueado') return false;
+          if (c.contract_ends_at) {
+            const endMs = new Date(c.contract_ends_at).getTime();
+            if (!isNaN(endMs) && endMs < nowMs) return false;
+          }
+          return true;
+        });
+
+        if (activeValidClients.length === 0) {
+          return NextResponse.json(
+            { error: 'O período do seu contrato expirou ou o acesso está bloqueado. Entre em contato com a agência para renovar seu contrato.' },
+            { status: 403 }
+          );
+        }
+
+        // If current user.client_id is expired/blocked, switch to the first active valid client
+        const currentIsActive = activeValidClients.some((c) => c.id === user.client_id);
+        if (!currentIsActive) {
+          user.client_id = activeValidClients[0].id;
+          user.client_name = activeValidClients[0].name;
+        }
+      } else if (user.client_contract_ends_at) {
+        const endMs = new Date(user.client_contract_ends_at).getTime();
+        if (!isNaN(endMs) && endMs < nowMs) {
+          return NextResponse.json(
+            { error: 'O período do seu contrato expirou ou o acesso está bloqueado. Entre em contato com a agência para renovar seu contrato.' },
+            { status: 403 }
+          );
+        }
+      }
     }
 
     const token = await createSessionToken({
@@ -64,19 +120,31 @@ export async function POST(request: Request) {
     const { password_hash, ...safeUser } = user;
 
     // Check if multiple clients share this email (Multi-client profile switcher)
-    let multipleClients = [];
+    let multipleClients: any[] = [];
     if (user.role === 'CLIENTE' || user.client_id) {
       const matched = await db
         .prepare(`
-          SELECT id, name, corporate_name, trade_name, avatar_url, email, status
+          SELECT id, name, corporate_name, trade_name, avatar_url, email, status, contract_ends_at
           FROM clients
           WHERE (lower(email) = lower(?) OR id = ?) AND status != 'arquivado'
           ORDER BY name ASC
         `)
         .bind(user.email, user.client_id || '')
-        .all();
-      if (matched.results && matched.results.length > 1) {
-        multipleClients = matched.results;
+        .all<any>();
+      if (matched.results && matched.results.length > 0) {
+        const nowMs = Date.now();
+        const validMatched = matched.results.filter((c: any) => {
+          const st = (c.status || 'ativo').toLowerCase();
+          if (st === 'inativo' || st === 'bloqueado') return false;
+          if (c.contract_ends_at) {
+            const endMs = new Date(c.contract_ends_at).getTime();
+            if (!isNaN(endMs) && endMs < nowMs) return false;
+          }
+          return true;
+        });
+        if (validMatched.length > 1) {
+          multipleClients = validMatched;
+        }
       }
     }
 
