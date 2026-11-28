@@ -379,11 +379,12 @@ export default function TasksPage() {
     return () => window.removeEventListener('open-new-task', handler);
   }, []);
 
-  // Filters persisted in sessionStorage across F5 / refresh
-  const [statusFilter, setStatusFilter] = useSessionState<string>('agencia_tasks_status_filter', '');
-  const [clientFilter, setClientFilter] = useSessionState<string>('agencia_tasks_client_filter', '');
-  const [categoryFilter, setCategoryFilter] = useSessionState<string>('agencia_tasks_category_filter', '');
-  const [searchQuery, setSearchQuery] = useSessionState<string>('agencia_tasks_search_query', '');
+  // Filters reset cleanly when opening /tasks so no tasks are silently hidden by stale sessionStorage filters
+  const [statusFilter, setStatusFilter] = useState<string>('');
+  const [clientFilter, setClientFilter] = useState<string>('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const autoAlignedCalendarMonthRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1574,26 +1575,73 @@ export default function TasksPage() {
     return delivery.getTime() < today.getTime();
   };
 
+  const normalizeTaskStatusToColumn = (status?: string | null): TaskStatus => {
+    const s = (status || '').trim().toLowerCase();
+    if (s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ')) return 'Pré-produção';
+    if (s.includes('conclu') || s.includes('finaliz')) return 'Concluída';
+    if (s === 'aprovada' || s === 'aprovado' || s.includes('aprovad')) return 'Aprovada';
+    if (s.includes('aprova')) return 'Em aprovação';
+    if (s.includes('altera') || s.includes('revis')) return 'Em alteração';
+    if (s.includes('produ') || s.includes('andamento')) return 'Em produção';
+    return 'Não iniciada';
+  };
+
   // Filter tasks
   const filteredTasks = tasks.filter((t) => {
     const s = (t.status || '').toLowerCase();
+    const normStatus = normalizeTaskStatusToColumn(t.status);
     if (filterParam === 'abertas') {
-      if (s.includes('conclu') || s.includes('aprovad')) return false;
+      if (normStatus === 'Concluída' || normStatus === 'Aprovada') return false;
     } else if (filterParam === 'aprovacao') {
-      if (!s.includes('aprova') || s.includes('aprovad') || s.includes('conclu') || s.includes('altera')) return false;
+      if (normStatus !== 'Em aprovação' && normStatus !== 'Pré-produção') return false;
     } else if (filterParam === 'atrasadas') {
       if (!isTaskOverdue(t)) return false;
     }
 
-    if (statusFilter && t.status !== statusFilter) return false;
+    if (statusFilter && normStatus !== statusFilter && t.status !== statusFilter) return false;
     if (clientFilter && t.client_id !== clientFilter) return false;
-    if (categoryFilter && t.category_id !== categoryFilter) return false;
+    if (categoryFilter) {
+      const catObj = categories.find((c) => c.id === categoryFilter);
+      const matchesCatId = t.category_id === categoryFilter;
+      const matchesCatName = Boolean(
+        catObj?.name &&
+          ((t.category_name && t.category_name.toLowerCase() === catObj.name.toLowerCase()) ||
+            (t.category_id && t.category_id.toLowerCase() === catObj.name.toLowerCase()))
+      );
+      if (!matchesCatId && !matchesCatName) return false;
+    }
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      return t.name.toLowerCase().includes(q) || (t.client_name && t.client_name.toLowerCase().includes(q));
+      return (t.name || '').toLowerCase().includes(q) || Boolean(t.client_name && t.client_name.toLowerCase().includes(q));
     }
     return true;
   });
+
+  // Se o mês atual do calendário não possuir nenhuma tarefa, mas houver tarefas em outro mês, alinha automaticamente o calendário na primeira carga
+  useEffect(() => {
+    if (autoAlignedCalendarMonthRef.current || tasks.length === 0) return;
+    autoAlignedCalendarMonthRef.current = true;
+    const curY = currentMonthDate.getFullYear();
+    const curM = String(currentMonthDate.getMonth() + 1).padStart(2, '0');
+    const curPrefix = `${curY}-${curM}`;
+    const hasTaskInCurrentMonth = tasks.some((t) => {
+      const d = String(t.delivery_date || t.start_date || (t as any).due_date || t.created_at || '').split('T')[0].split(' ')[0];
+      return d.startsWith(curPrefix);
+    });
+    if (!hasTaskInCurrentMonth) {
+      const taskDates = tasks
+        .map((t) => String(t.delivery_date || t.start_date || (t as any).due_date || t.created_at || '').split('T')[0].split(' ')[0])
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        .sort();
+      if (taskDates.length > 0) {
+        const latestDate = taskDates[taskDates.length - 1];
+        const [y, m] = latestDate.split('-').map(Number);
+        if (y && m) {
+          setCurrentMonthDate(new Date(y, m - 1, 1));
+        }
+      }
+    }
+  }, [tasks]);
 
   // Ordenação: Seguir a data de entrega, da mais próxima da data atual para a mais antiga
   filteredTasks.sort((a, b) => {
@@ -1726,6 +1774,21 @@ export default function TasksPage() {
               <option key={cat.id} value={cat.id}>{cat.name}</option>
             ))}
           </select>
+
+          {(statusFilter || clientFilter || categoryFilter || searchQuery) && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('');
+                setClientFilter('');
+                setCategoryFilter('');
+                setSearchQuery('');
+              }}
+              className="px-3 py-2 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-xl transition-colors cursor-pointer"
+            >
+              Limpar Filtros
+            </button>
+          )}
 
           {/* Seletor Flutuante: O que exibir na tarefa (Lista, Kanban e Calendário) */}
           <button
@@ -2377,7 +2440,7 @@ export default function TasksPage() {
       {viewMode === 'kanban' && (
         <div className="flex flex-row gap-4 overflow-x-auto pb-6 items-start w-full">
           {STATUS_COLUMNS.map((colStatus) => {
-            const columnTasks = filteredTasks.filter((t) => t.status === colStatus);
+            const columnTasks = filteredTasks.filter((t) => normalizeTaskStatusToColumn(t.status) === colStatus);
             const isColOver = dragOverTaskCol === colStatus;
 
             return (
@@ -2715,10 +2778,11 @@ export default function TasksPage() {
                 };
 
                 const normalizedTasks = filteredTasks
-                  .filter((t) => t.delivery_date || t.start_date)
+                  .filter((t) => t.delivery_date || t.start_date || (t as any).due_date || t.created_at)
                   .map((t) => {
-                    const rawDelivery = (t.delivery_date || '').split('T')[0];
-                    const rawStart = (t.start_date || '').split('T')[0];
+                    const fallbackDate = String((t as any).due_date || t.created_at || '').split('T')[0].split(' ')[0];
+                    const rawDelivery = String(t.delivery_date || fallbackDate).split('T')[0].split(' ')[0];
+                    const rawStart = String(t.start_date || rawDelivery).split('T')[0].split(' ')[0];
                     const sDate = rawStart && rawDelivery && rawStart <= rawDelivery ? rawStart : (rawDelivery || rawStart);
                     const eDate = rawDelivery && rawStart && rawDelivery >= rawStart ? rawDelivery : (rawDelivery || rawStart);
                     const catObj = categories.find(

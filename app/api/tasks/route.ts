@@ -45,18 +45,31 @@ export async function GET(request: Request) {
     const category_id = searchParams.get('category_id');
     const calendar_id = searchParams.get('calendar_id');
     const cursor = searchParams.get('cursor');
-    const limit = 20;
+    const limitParam = Number(searchParams.get('limit'));
+    const limit = limitParam > 0 ? limitParam : 1000;
 
     const db = getDb();
-    try {
-      await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run();
-    } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN trade_name TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN corporate_name TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE tasks ADD COLUMN start_date TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE tasks ADD COLUMN visibility TEXT DEFAULT "group"').run(); } catch {}
+    try { await db.prepare('ALTER TABLE tasks ADD COLUMN calendar_id TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE tasks ADD COLUMN checklist TEXT').run(); } catch {}
 
     const baseSelect = `
       SELECT t.*, COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_name,
       c.name as client_person_name,
       COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_company_name,
-      COALESCE(tc.name, t.category_id) as category_name, tc.color as category_color,
+      COALESCE(
+        tc.name,
+        (SELECT tc2.name FROM task_categories tc2 WHERE lower(tc2.name) = lower(t.category_id) LIMIT 1),
+        t.category_id
+      ) as category_name,
+      COALESCE(
+        tc.color,
+        (SELECT tc2.color FROM task_categories tc2 WHERE lower(tc2.name) = lower(t.category_id) LIMIT 1)
+      ) as category_color,
              u.name as created_by_name,
              (SELECT COUNT(*) FROM task_media_links WHERE task_id = t.id) as media_links_count,
              (SELECT url FROM task_media_links WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1) as cover_image_url,
@@ -67,7 +80,8 @@ export async function GET(request: Request) {
              (SELECT id FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_id
       FROM tasks t
       LEFT JOIN clients c ON t.client_id = c.id
-      LEFT JOIN task_categories tc ON (t.category_id = tc.id OR lower(t.category_id) = lower(tc.name))
+      LEFT JOIN projects p ON t.project_id = p.id
+      LEFT JOIN task_categories tc ON t.category_id = tc.id
       LEFT JOIN users u ON t.created_by = u.id
     `;
 
@@ -75,23 +89,24 @@ export async function GET(request: Request) {
     const params: any[] = [];
 
     const wsId = user.workspace_id || 'ws_default';
-    conditions.push("(t.workspace_id = ? OR (t.workspace_id IS NULL AND ? = 'ws_default'))");
-    params.push(wsId, wsId);
-
-    // Private tasks visibility (Plano Equipe Pro)
-    if (user.role === 'COLABORADOR') {
-      conditions.push("(t.visibility != 'private' OR t.visibility IS NULL OR t.created_by = ?)");
-      params.push(user.id);
-    }
 
     // Role-based visibility
     if (user.role === 'CLIENTE') {
       if (user.client_id) {
-        conditions.push('t.client_id = ?');
-        params.push(user.client_id);
+        conditions.push('(t.client_id = ? OR p.client_id = ?)');
+        params.push(user.client_id, user.client_id);
       } else {
-        conditions.push('(t.client_id IN (SELECT id FROM clients WHERE lower(email) = lower(?)))');
-        params.push(user.email);
+        conditions.push('(t.client_id IN (SELECT id FROM clients WHERE lower(email) = lower(?)) OR p.client_id IN (SELECT id FROM clients WHERE lower(email) = lower(?)))');
+        params.push(user.email, user.email);
+      }
+    } else {
+      conditions.push("(t.workspace_id = ? OR t.workspace_id IS NULL OR (? = 'ws_default'))");
+      params.push(wsId, wsId);
+
+      // Private tasks visibility (Plano Equipe Pro)
+      if (user.role === 'COLABORADOR') {
+        conditions.push("(t.visibility IS NULL OR (t.visibility != 'private' AND t.visibility != 'privado') OR t.created_by = ? OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ?))");
+        params.push(user.id, user.id);
       }
     }
 

@@ -593,10 +593,11 @@ export default function AgendaPage() {
       };
     }),
     ...visibleTasks
-      .filter((task) => task.delivery_date || task.start_date)
+      .filter((task) => task.delivery_date || task.start_date || task.due_date || task.created_at)
       .map((task) => {
-        const rawDelivery = (task.delivery_date || '').split('T')[0];
-        const rawStart = (task.start_date || '').split('T')[0];
+        const fallbackDate = String(task.due_date || task.created_at || '').split('T')[0].split(' ')[0];
+        const rawDelivery = String(task.delivery_date || fallbackDate).split('T')[0].split(' ')[0];
+        const rawStart = String(task.start_date || rawDelivery).split('T')[0].split(' ')[0];
         const sDate = rawStart && rawDelivery && rawStart <= rawDelivery ? rawStart : (rawDelivery || rawStart);
         const eDate = rawDelivery && rawStart && rawDelivery >= rawStart ? rawDelivery : (rawDelivery || rawStart);
         let taskTime = '';
