@@ -307,6 +307,7 @@ function TaskVideoPreviewCard({
 }
 
 const STATUS_COLUMNS: TaskStatus[] = [
+  'Pré-produção',
   'Não iniciada',
   'Em produção',
   'Em aprovação',
@@ -402,6 +403,8 @@ export default function TasksPage() {
     start_date: '',
     delivery_date: '',
     value: 0,
+    status: 'Não iniciada' as TaskStatus,
+    stage_type: 'producao' as 'producao' | 'pre_producao',
     assignee_ids: [] as string[],
     visibility: 'grupo',
     calendar_id: '',
@@ -476,6 +479,8 @@ export default function TasksPage() {
         start_date: '',
         delivery_date: '',
         value: 0,
+        status: 'Não iniciada',
+        stage_type: 'producao',
         assignee_ids: [],
         visibility: 'grupo',
         calendar_id: '',
@@ -899,12 +904,18 @@ export default function TasksPage() {
     }
 
     try {
+      const resolvedStatus =
+        newTask.stage_type === 'pre_producao'
+          ? 'Pré-produção'
+          : (newTask.status && newTask.status !== 'Pré-produção' ? newTask.status : 'Não iniciada');
+
       const res = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({
           ...newTask,
+          status: resolvedStatus,
           checklist: finalChecklist,
         }),
       });
@@ -919,6 +930,8 @@ export default function TasksPage() {
           start_date: '',
           delivery_date: '',
           value: 0,
+          status: 'Não iniciada',
+          stage_type: 'producao',
           visibility: 'grupo',
           calendar_id: '',
           assignee_ids: [],
@@ -1327,6 +1340,8 @@ export default function TasksPage() {
         return 'bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 font-semibold';
       case 'Em produção':
         return 'bg-yellow-100 dark:bg-yellow-950/40 text-yellow-800 dark:text-yellow-300 border border-yellow-300 dark:border-yellow-800 font-semibold';
+      case 'Pré-produção':
+        return 'bg-indigo-100 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800 font-semibold';
       case 'Atrasada':
       case 'Atrasado':
         return 'bg-red-100 dark:bg-red-950/40 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800 font-semibold';
@@ -1366,6 +1381,8 @@ export default function TasksPage() {
         return 'bg-amber-500 text-white';
       case 'Em produção':
         return 'bg-yellow-500 text-white';
+      case 'Pré-produção':
+        return 'bg-indigo-500 text-white';
       case 'Atrasada':
         return 'bg-red-500 text-white';
       case 'Não iniciada':
@@ -1387,6 +1404,8 @@ export default function TasksPage() {
         return { bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-300 dark:border-amber-800', text: 'text-amber-700 dark:text-amber-300', badge: 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 font-bold' };
       case 'Em produção':
         return { bg: 'bg-yellow-50 dark:bg-yellow-950/30', border: 'border-yellow-300 dark:border-yellow-800', text: 'text-yellow-700 dark:text-yellow-300', badge: 'bg-yellow-100 dark:bg-yellow-900/60 text-yellow-800 dark:text-yellow-200 font-bold' };
+      case 'Pré-produção':
+        return { bg: 'bg-indigo-50 dark:bg-indigo-950/30', border: 'border-indigo-300 dark:border-indigo-800', text: 'text-indigo-700 dark:text-indigo-300', badge: 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 font-bold' };
       default:
         return { bg: 'bg-slate-50 dark:bg-slate-800/40', border: 'border-slate-300 dark:border-slate-700', text: 'text-slate-700 dark:text-slate-300', badge: 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold' };
     }
@@ -2035,6 +2054,7 @@ export default function TasksPage() {
                       colStatus === 'Em aprovação' ? "bg-purple-500" :
                       colStatus === 'Em alteração' ? "bg-amber-500" :
                       colStatus === 'Em produção' ? "bg-yellow-500" :
+                      colStatus === 'Pré-produção' ? "bg-indigo-500" :
                       "bg-slate-400"
                     )} />
                     <h3 className="font-bold text-xs text-gray-700 uppercase tracking-wider truncate">
@@ -2636,7 +2656,7 @@ export default function TasksPage() {
 
               {/* Status and Action Buttons */}
               <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-semibold text-gray-600">Status Atual:</span>
                   <select
                     value={selectedTask.status}
@@ -2647,6 +2667,27 @@ export default function TasksPage() {
                       <option key={st} value={st}>{st}</option>
                     ))}
                   </select>
+
+                  {currentUser?.role !== 'CLIENTE' && selectedTask.status === 'Em alteração' && (
+                    <div className="flex items-center gap-1.5 pl-1">
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStatus(selectedTask.id, 'Pré-produção')}
+                        className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-colors shadow-xs cursor-pointer"
+                        title="Devolver a tarefa para o cliente aprovar a Pré-produção"
+                      >
+                        Voltar para Pré-produção
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStatus(selectedTask.id, 'Em aprovação')}
+                        className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition-colors shadow-xs cursor-pointer"
+                        title="Enviar para Aprovação Final do Cliente"
+                      >
+                        Enviar para Aprovação
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Client Approval Controls (Exibir apenas para o cliente quando abre a tarefa para aprovar) */}
@@ -3425,6 +3466,59 @@ export default function TasksPage() {
                     />
                   </div>
 
+                  {/* Opção: Produção ou Pré-produção */}
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Etapa da Tarefa (Produção ou Pré-produção)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl border border-gray-200">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewTask({
+                            ...newTask,
+                            stage_type: 'producao',
+                            status: 'Não iniciada',
+                          })
+                        }
+                        className={cn(
+                          'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                          newTask.stage_type !== 'pre_producao'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-gray-600 hover:text-gray-900'
+                        )}
+                      >
+                        <span className={cn('w-2 h-2 rounded-full', newTask.stage_type !== 'pre_producao' ? 'bg-white' : 'bg-blue-500')} />
+                        <span>Produção</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewTask({
+                            ...newTask,
+                            stage_type: 'pre_producao',
+                            status: 'Pré-produção',
+                          })
+                        }
+                        className={cn(
+                          'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                          newTask.stage_type === 'pre_producao'
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-gray-600 hover:text-gray-900'
+                        )}
+                      >
+                        <span className={cn('w-2 h-2 rounded-full', newTask.stage_type === 'pre_producao' ? 'bg-white' : 'bg-indigo-500')} />
+                        <span>Pré-produção</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-gray-500 mt-1">
+                      {newTask.stage_type === 'pre_producao'
+                        ? 'Pré-produção: O cliente poderá aprovar para entrar em Produção ou solicitar alterações.'
+                        : 'Produção: Segue o fluxo normal de produção da equipe.'}
+                    </p>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-gray-700 mb-1">Cliente *</label>
@@ -3893,6 +3987,52 @@ export default function TasksPage() {
                       onChange={(e) => setEditTaskForm({ ...editTaskForm, name: e.target.value })}
                       className="w-full px-3 py-2 text-xs border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     />
+                  </div>
+
+                  {/* Opção Rápida: Produção ou Pré-produção na Edição */}
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Etapa da Tarefa (Produção ou Pré-produção)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl border border-gray-200">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditTaskForm({
+                            ...editTaskForm,
+                            status: editTaskForm.status === 'Pré-produção' ? 'Em produção' : editTaskForm.status,
+                          })
+                        }
+                        className={cn(
+                          'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                          editTaskForm.status !== 'Pré-produção'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-gray-600 hover:text-gray-900'
+                        )}
+                      >
+                        <span className={cn('w-2 h-2 rounded-full', editTaskForm.status !== 'Pré-produção' ? 'bg-white' : 'bg-blue-500')} />
+                        <span>Produção</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditTaskForm({
+                            ...editTaskForm,
+                            status: 'Pré-produção',
+                          })
+                        }
+                        className={cn(
+                          'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                          editTaskForm.status === 'Pré-produção'
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-gray-600 hover:text-gray-900'
+                        )}
+                      >
+                        <span className={cn('w-2 h-2 rounded-full', editTaskForm.status === 'Pré-produção' ? 'bg-white' : 'bg-indigo-500')} />
+                        <span>Pré-produção</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">

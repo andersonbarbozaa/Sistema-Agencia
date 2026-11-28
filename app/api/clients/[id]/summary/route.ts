@@ -83,6 +83,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     };
 
     const statusCounts = {
+      pre_producao: 0,
       nao_iniciada: 0,
       em_producao: 0,
       em_aprovacao: 0,
@@ -95,7 +96,8 @@ export async function GET(request: Request, { params }: RouteContext) {
     const clientTasks = rawClientTasks.map((t: any) => {
       const st = (t.status || 'Não iniciada').trim();
       const stLower = st.toLowerCase();
-      if (stLower === 'não iniciada' || stLower === 'nao iniciada') statusCounts.nao_iniciada++;
+      if (stLower === 'pré-produção' || stLower === 'pre-producao' || stLower === 'pré produção' || stLower === 'pre producao') statusCounts.pre_producao++;
+      else if (stLower === 'não iniciada' || stLower === 'nao iniciada') statusCounts.nao_iniciada++;
       else if (stLower === 'em produção' || stLower === 'em producao') statusCounts.em_producao++;
       else if (stLower === 'em aprovação' || stLower === 'em aprovacao') statusCounts.em_aprovacao++;
       else if (stLower === 'em alteração' || stLower === 'em alteracao' || stLower === 'em revisão' || stLower === 'em revisao') statusCounts.em_alteracao++;

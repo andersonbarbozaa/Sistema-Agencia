@@ -32,7 +32,7 @@ import {
   ArrowLeftRight,
   User as UserIcon,
 } from 'lucide-react';
-import { formatDate, cn } from '@/lib/utils';
+import { formatDate, cn, stripHtmlTags } from '@/lib/utils';
 import { useSessionState } from '@/lib/useSessionState';
 import ModalPortal from '@/components/ModalPortal';
 
@@ -88,6 +88,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       const st = sp.get('status') || sp.get('filter');
       if (st) {
         if (st === 'aprovacao' || st === 'para_aprovacao') setStatusFilter('para_aprovacao');
+        else if (st === 'pre_producao' || st === 'pré-produção') setStatusFilter('pre_producao');
         else if (st === 'abertas' || st === 'pendentes') setStatusFilter('pendentes');
         else if (st === 'em_producao') setStatusFilter('em_producao');
         else if (st === 'concluidas' || st === 'aprovadas') setStatusFilter('concluidas');
@@ -314,11 +315,14 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
     try {
       setActionModal((prev) => ({ ...prev, submitting: true }));
 
+      const sCurrent = (taskDetail?.status || '').toLowerCase();
+      const isCurrentPreProd = sCurrent.includes('pré-produ') || sCurrent.includes('pre-produ') || sCurrent.includes('pré produ') || sCurrent.includes('pre produ');
+
       const res = await fetch(`/api/tasks/${selectedTaskId}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: actionModal.type,
+          action: actionModal.type === 'approve' && isCurrentPreProd ? 'approve_pre_production' : actionModal.type,
           description: actionModal.reason.trim(),
         }),
       });
@@ -326,7 +330,11 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       const data = await res.json();
 
       if (res.ok) {
-        const updatedStatus = data.status || (actionModal.type === 'approve' ? 'Aprovada' : 'Em alteração');
+        const updatedStatus =
+          data.status ||
+          (actionModal.type === 'approve'
+            ? (isCurrentPreProd ? 'Em produção' : 'Aprovada')
+            : 'Em alteração');
 
         // Update local task detail
         setTaskDetail((prev: any) =>
@@ -341,11 +349,15 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
         setActionModal({ isOpen: false, type: 'approve', reason: '', submitting: false });
 
         if (actionModal.type === 'approve') {
-          showToast('🎉 Tarefa aprovada com sucesso!');
+          if (isCurrentPreProd) {
+            showToast('🎉 Pré-produção aprovada! A tarefa entrou em Produção.');
+          } else {
+            showToast('🎉 Tarefa aprovada com sucesso!');
+          }
         } else if (actionModal.type === 'reject') {
           showToast('Tarefa reprovada e devolvida para a agência.');
         } else {
-          showToast('Solicitação de alteração enviada para a agência!');
+          showToast('Solicitação de alteração enviada para o responsável da tarefa!');
         }
 
         // Reload full details to bring updated timeline and comments only if still open
@@ -399,9 +411,11 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       // 2. Status Filter
       if (statusFilter !== 'todos') {
         const s = (task.status || '').toLowerCase();
+        const isPreProd = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
         if (statusFilter === 'pendentes' && !s.includes('não iniciada') && !s.includes('pendente')) return false;
-        if (statusFilter === 'em_producao' && !s.includes('produ')) return false;
-        if (statusFilter === 'para_aprovacao' && (!s.includes('aprova') || s.includes('aprovad') || s.includes('conclu') || s.includes('altera'))) return false;
+        if (statusFilter === 'pre_producao' && !isPreProd) return false;
+        if (statusFilter === 'em_producao' && (!s.includes('produ') || isPreProd)) return false;
+        if (statusFilter === 'para_aprovacao' && !isPreProd && (!s.includes('aprova') || s.includes('aprovad') || s.includes('conclu') || s.includes('altera'))) return false;
         if (statusFilter === 'em_alteracao' && !s.includes('altera')) return false;
         if (statusFilter === 'concluidas' && !s.includes('conclu') && !s.includes('aprovad')) return false;
       }
@@ -429,6 +443,9 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
   // Dynamic status badges
   const getStatusBadge = (status: string) => {
     const s = (status || '').toLowerCase();
+    if (s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ')) {
+      return { label: 'Pré-produção (Aprovar)', bg: 'bg-indigo-50 text-indigo-700 border-indigo-200 font-bold', dot: 'bg-indigo-500' };
+    }
     if (s.includes('aprovad') || s === 'aprovada') {
       return { label: 'Aprovada', bg: 'bg-teal-50 text-teal-700 border-teal-200', dot: 'bg-teal-500' };
     }
@@ -459,7 +476,8 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
   const awaitingApprovalCount = useMemo(() => {
     return tasks.filter((t) => {
       const s = (t.status || '').toLowerCase();
-      return s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera');
+      const isPreProd = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
+      return isPreProd || (s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera'));
     }).length;
   }, [tasks]);
 
@@ -1013,6 +1031,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
               className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="todos">Todos os status</option>
+              <option value="pre_producao">Pré-produção (Para Aprovar)</option>
               <option value="para_aprovacao">Aguardando Aprovação</option>
               <option value="em_producao">Em Produção</option>
               <option value="em_alteracao">Em Alteração</option>
@@ -1100,7 +1119,9 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
               const badge = getStatusBadge(task.status);
               const coverUrl = getTaskCoverUrl(task);
               const s = (task.status || '').toLowerCase();
-              const isAwaitingApproval = s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera');
+              const isPreProd = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
+              const isAwaitingApproval = isPreProd || (s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera'));
+              const plainDescription = stripHtmlTags(task.description);
 
               return (
                 <div
@@ -1146,9 +1167,9 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                         {task.name}
                       </h4>
 
-                      {task.description && (
+                      {plainDescription && (
                         <p className="text-xs text-gray-500 line-clamp-1 mt-1">
-                          {task.description}
+                          {plainDescription}
                         </p>
                       )}
 
@@ -1180,12 +1201,14 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                       }}
                       className={cn(
                         'px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 active:scale-95',
-                        isAwaitingApproval
+                        isPreProd
+                          ? 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                          : isAwaitingApproval
                           ? 'bg-amber-600 hover:bg-amber-500 text-white'
                           : 'bg-blue-600 hover:bg-blue-500 text-white'
                       )}
                     >
-                      <span>{isAwaitingApproval ? 'Revisar & Aprovar' : 'Ver Detalhes'}</span>
+                      <span>{isPreProd ? 'Aprovar Pré-produção' : isAwaitingApproval ? 'Revisar & Aprovar' : 'Ver Detalhes'}</span>
                       <ArrowRight size={14} />
                     </button>
                   </div>
@@ -1202,6 +1225,17 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
           <div className="flex items-start gap-4 min-w-[1100px]">
             {[
               {
+                id: 'pre_producao',
+                title: 'Pré-produção',
+                filter: (st: string) => {
+                  const s = (st || '').toLowerCase();
+                  return s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
+                },
+                badge: 'bg-indigo-50 text-indigo-800 border-indigo-300 font-bold shadow-xs',
+                dot: 'bg-indigo-500 animate-pulse',
+                highlight: true,
+              },
+              {
                 id: 'nao_iniciada',
                 title: 'Não Iniciadas',
                 filter: (st: string) => {
@@ -1216,7 +1250,8 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                 title: 'Em Produção',
                 filter: (st: string) => {
                   const s = (st || '').toLowerCase();
-                  return s.includes('produ') && !s.includes('aprova');
+                  const isPre = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
+                  return s.includes('produ') && !s.includes('aprova') && !isPre;
                 },
                 badge: 'bg-blue-50 text-blue-700 border-blue-200',
                 dot: 'bg-blue-500',
@@ -1285,7 +1320,8 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                     ) : (
                       colTasks.map((task) => {
                         const coverUrl = getTaskCoverUrl(task);
-                        const isAwaitingApproval = column.id === 'em_aprovacao';
+                        const isAwaitingApproval = column.id === 'em_aprovacao' || column.id === 'pre_producao';
+                        const isPreProdCol = column.id === 'pre_producao';
                         const isOverdue = task.delivery_date && task.delivery_date.split('T')[0] < todayStr;
                         const isToday = task.delivery_date && task.delivery_date.split('T')[0] === todayStr;
 
@@ -1359,10 +1395,13 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                                   e.stopPropagation();
                                   openTask(task.id);
                                 }}
-                                className="mt-2.5 w-full py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                                className={cn(
+                                  'mt-2.5 w-full py-1.5 text-white rounded-lg text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5',
+                                  isPreProdCol ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-amber-600 hover:bg-amber-500'
+                                )}
                               >
                                 <FileCheck2 size={13} />
-                                <span>Revisar & Aprovar</span>
+                                <span>{isPreProdCol ? 'Aprovar Pré-produção' : 'Revisar & Aprovar'}</span>
                               </button>
                             )}
                           </div>
@@ -1384,7 +1423,8 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
             const badge = getStatusBadge(task.status);
             const coverUrl = getTaskCoverUrl(task);
             const s = (task.status || '').toLowerCase();
-            const isAwaitingApproval = s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera');
+            const isPreProd = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
+            const isAwaitingApproval = isPreProd || (s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera'));
             const isOverdue = task.delivery_date && task.delivery_date.split('T')[0] < todayStr;
 
             return (
@@ -1526,14 +1566,14 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
 
                   {/* Body do Modal */}
                   <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
-                    {/* Descrição / Briefing */}
-                    {taskDetail.description && (
+                    {/* Descrição / Briefing (Exibe o texto limpo sem mostrar tags HTML brutas) */}
+                    {stripHtmlTags(taskDetail.description) && (
                       <div>
                         <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">
                           Descrição / Briefing
                         </h4>
                         <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100 text-xs sm:text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">
-                          {taskDetail.description}
+                          {stripHtmlTags(taskDetail.description)}
                         </div>
                       </div>
                     )}
@@ -1672,16 +1712,20 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                     </div>
                   </div>
 
-                  {/* Footer com Ações Permitidas para o Cliente (Exibir apenas quando a tarefa está para aprovação) */}
+                  {/* Footer com Ações Permitidas para o Cliente (Exibir quando a tarefa está em Pré-produção ou Em aprovação) */}
                   {(() => {
                     const s = (taskDetail.status || '').toLowerCase();
+                    const isDetailPreProd =
+                      s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
                     const isDetailAwaitingApproval =
-                      s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera');
+                      isDetailPreProd || (s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera'));
                     if (!isDetailAwaitingApproval) return null;
                     return (
                       <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50/90 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                         <span className="text-xs text-gray-500 text-center sm:text-left">
-                          Revise o material com atenção antes de aprovar.
+                          {isDetailPreProd
+                            ? 'Esta tarefa está em Pré-produção. Aprove para iniciar a Produção ou solicite alterações.'
+                            : 'Revise o material com atenção antes de aprovar.'}
                         </span>
 
                         <div className="flex items-center justify-end gap-2 flex-wrap">
@@ -1696,7 +1740,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                                 submitting: false,
                               })
                             }
-                            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition-colors flex items-center gap-1.5"
+                            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition-colors flex items-center gap-1.5 cursor-pointer"
                           >
                             <AlertTriangle size={15} />
                             <span>Solicitar Alteração</span>
@@ -1713,10 +1757,13 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                                 submitting: false,
                               })
                             }
-                            className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-all active:scale-95 flex items-center gap-1.5"
+                            className={cn(
+                              'px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer',
+                              isDetailPreProd ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-emerald-600 hover:bg-emerald-500'
+                            )}
                           >
                             <CheckCircle2 size={16} />
-                            <span>Aprovar Tarefa</span>
+                            <span>{isDetailPreProd ? 'Aprovar para Produção' : 'Aprovar Tarefa'}</span>
                           </button>
                         </div>
                       </div>
@@ -1789,16 +1836,22 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
 
               {actionModal.type === 'approve' ? (
                 <p className="text-xs text-gray-600 mb-6 leading-relaxed">
-                  Tem certeza que deseja aprovar este material? A equipe será notificada e a demanda será finalizada para veiculação/entrega.
+                  {(() => {
+                    const s = (taskDetail?.status || '').toLowerCase();
+                    const isPre = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
+                    return isPre
+                      ? 'Tem certeza que deseja aprovar esta pré-produção? O responsável será notificado e a tarefa entrará imediatamente Em produção.'
+                      : 'Tem certeza que deseja aprovar este material? A equipe será notificada e a demanda será finalizada para veiculação/entrega.';
+                  })()}
                 </p>
               ) : (
                 <div className="space-y-2 mb-5">
                   <label className="block text-xs font-semibold text-gray-700">
-                    O que precisa ser corrigido ou ajustado? *
+                    Descreva o que você deseja de alteração: *
                   </label>
                   <textarea
                     rows={4}
-                    placeholder="Ex: Gostaria de alterar o texto do segundo parágrafo e trocar a imagem principal por uma foto mais clara..."
+                    placeholder="Ex: Gostaria de alterar o texto do segundo parágrafo e ajustar o roteiro..."
                     value={actionModal.reason}
                     onChange={(e) => setActionModal({ ...actionModal, reason: e.target.value })}
                     className="w-full p-3 text-xs border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed"

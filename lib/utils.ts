@@ -49,6 +49,24 @@ export function generateId(prefix: string): string {
   return prefix + '_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
 }
 
+export function stripHtmlTags(html: string | null | undefined): string {
+  if (!html) return '';
+  return String(html)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<\/div>/gi, '\n')
+    .replace(/<\/li>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export type ContractDurationUnit = 'dia' | 'semana' | 'mes' | 'ano';
 
 export function calculateContractEndDate(

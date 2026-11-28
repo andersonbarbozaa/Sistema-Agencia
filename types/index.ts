@@ -121,6 +121,7 @@ export interface CRMSegment {
 }
 
 export type TaskStatus = 
+  | 'Pré-produção'
   | 'Não iniciada'
   | 'Em produção'
   | 'Em aprovação'
