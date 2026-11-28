@@ -393,6 +393,9 @@ export default function TasksPage() {
     openUpward: boolean;
   } | null>(null);
 
+  // Hovered Day in Calendar View
+  const [hoveredCalendarDate, setHoveredCalendarDate] = useState<string | null>(null);
+
   // New Task Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newTask, setNewTask] = useState({
@@ -2291,6 +2294,7 @@ export default function TasksPage() {
                   if (task.status === 'Em aprovação') return '#9333ea';
                   if (task.status === 'Em alteração') return '#f59e0b';
                   if (task.status === 'Em produção') return '#eab308';
+                  if (task.status === 'Pré-produção') return '#4f46e5';
                   return '#475569';
                 };
 
@@ -2301,12 +2305,23 @@ export default function TasksPage() {
                     const rawStart = (t.start_date || '').split('T')[0];
                     const sDate = rawStart && rawDelivery && rawStart <= rawDelivery ? rawStart : (rawDelivery || rawStart);
                     const eDate = rawDelivery && rawStart && rawDelivery >= rawStart ? rawDelivery : (rawDelivery || rawStart);
+                    const catObj = categories.find(
+                      (c) =>
+                        c.id === t.category_id ||
+                        (t.category_name && c.name && c.name.toLowerCase() === t.category_name.toLowerCase()) ||
+                        (t.category_id && c.name && c.name.toLowerCase() === t.category_id.toLowerCase())
+                    );
+                    const hasCategory = Boolean(t.category_id || t.category_name);
+                    const catColor = t.category_color || catObj?.color || (hasCategory ? '#3b82f6' : null);
+                    const catName = t.category_name || catObj?.name || null;
                     return {
                       ...t,
                       startDate: sDate,
                       endDate: eDate,
                       isMultiDay: Boolean(sDate && eDate && eDate > sDate),
                       calColor: getTaskCalendarColor(t),
+                      catColor,
+                      catName,
                     };
                   });
 
@@ -2320,7 +2335,20 @@ export default function TasksPage() {
                       );
 
                       return (
-                        <div key={wIdx} className="relative min-h-[75px] sm:min-h-[115px] flex flex-col">
+                        <div
+                          key={wIdx}
+                          className="relative min-h-[75px] sm:min-h-[115px] flex flex-col"
+                          onMouseMove={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            if (rect.width <= 0) return;
+                            const colIdx = Math.min(6, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * 7)));
+                            const targetDate = weekDays[colIdx]?.dateStr || null;
+                            if (hoveredCalendarDate !== targetDate) {
+                              setHoveredCalendarDate(targetDate);
+                            }
+                          }}
+                          onMouseLeave={() => setHoveredCalendarDate(null)}
+                        >
                           {/* Fundo das 7 colunas */}
                           <div className="absolute inset-0 grid grid-cols-7 divide-x divide-gray-200 dark:divide-gray-700 pointer-events-none">
                             {weekDays.map((cell, cIdx) => {
@@ -2341,23 +2369,50 @@ export default function TasksPage() {
                             })}
                           </div>
 
-                          {/* Números dos dias */}
+                          {/* Números dos dias + Botão pequeno "+" ao lado do dia ao passar o mouse */}
                           <div className="relative z-10 grid grid-cols-7">
                             {weekDays.map((cell, cIdx) => {
                               const isToday = cell.dateStr === todayStr;
+                              const isDayHovered = hoveredCalendarDate === cell.dateStr;
                               return (
                                 <div
                                   key={cIdx}
-                                  className={cn('px-1 sm:px-2 pt-1 sm:pt-1.5 flex items-center justify-between', !cell.currentMonth && 'opacity-40')}
+                                  className={cn(
+                                    'px-1 sm:px-2 pt-1 sm:pt-1.5 flex items-center gap-1 group/day',
+                                    !cell.currentMonth && 'opacity-50'
+                                  )}
                                 >
                                   <span
                                     className={cn(
-                                      'text-[10px] sm:text-xs font-bold w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center rounded-full',
+                                      'text-[10px] sm:text-xs font-bold w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center rounded-full shrink-0',
                                       isToday ? 'bg-blue-600 text-white' : 'text-gray-700 dark:text-gray-300'
                                     )}
                                   >
                                     {cell.day}
                                   </span>
+                                  {currentUser?.role !== 'CLIENTE' && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setNewTask((prev) => ({
+                                          ...prev,
+                                          start_date: cell.dateStr,
+                                          delivery_date: cell.dateStr,
+                                        }));
+                                        setShowCreateModal(true);
+                                      }}
+                                      className={cn(
+                                        'w-4 h-4 sm:w-5 sm:h-5 rounded-md flex items-center justify-center text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/70 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 dark:hover:text-white border border-blue-200 dark:border-blue-800 shadow-2xs transition-all cursor-pointer shrink-0',
+                                        isDayHovered
+                                          ? 'opacity-100 scale-100'
+                                          : 'opacity-0 scale-95 pointer-events-none group-hover/day:opacity-100 group-hover/day:scale-100 group-hover/day:pointer-events-auto'
+                                      )}
+                                      title={`Criar tarefa em ${formatDate(cell.dateStr)}`}
+                                    >
+                                      <Plus className="w-3 h-3 stroke-[2.5]" />
+                                    </button>
+                                  )}
                                 </div>
                               );
                             })}
@@ -2384,12 +2439,22 @@ export default function TasksPage() {
                                     style={{ gridColumn: `${startCol + 1} / span ${span}` }}
                                     onClick={() => openTaskDetail(task.id)}
                                     className="px-1 sm:px-1.5 flex items-center cursor-pointer group/span min-w-0"
-                                    title={`Tarefa: ${task.name}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''} (${formatDate(task.startDate)} até ${formatDate(task.endDate)})`}
+                                    title={`Tarefa: ${task.name}${task.catName ? ` | Categoria: ${task.catName}` : ''}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''} (${formatDate(task.startDate)} até ${formatDate(task.endDate)})`}
                                   >
                                     <div
                                       style={{ backgroundColor: task.calColor }}
-                                      className="px-1.5 py-0.5 rounded text-left shadow-2xs text-white flex flex-col gap-0.5 min-w-0 max-w-[135px] sm:max-w-[195px] shrink-0 group-hover/span:brightness-110 transition-all"
+                                      className={cn(
+                                        'relative overflow-hidden py-0.5 rounded text-left shadow-2xs text-white flex flex-col gap-0.5 min-w-0 max-w-[135px] sm:max-w-[195px] shrink-0 group-hover/span:brightness-110 transition-all',
+                                        task.catColor ? 'pl-2.5 sm:pl-3 pr-1.5' : 'px-1.5'
+                                      )}
                                     >
+                                      {task.catColor && (
+                                        <span
+                                          className="absolute inset-y-0 left-0 w-1.5 sm:w-2 border-r border-white/40"
+                                          style={{ backgroundColor: task.catColor }}
+                                          title={task.catName ? `Categoria: ${task.catName}` : 'Cor da categoria'}
+                                        />
+                                      )}
                                       <div className="flex items-center justify-between gap-1">
                                         <p className="font-bold text-[9px] sm:text-[11px] text-white leading-tight truncate">
                                           {task.name}
@@ -2454,9 +2519,19 @@ export default function TasksPage() {
                                         key={task.id}
                                         onClick={() => openTaskDetail(task.id)}
                                         style={{ backgroundColor: task.calColor }}
-                                        className="px-1 sm:px-2 py-0.5 sm:py-1 rounded text-left cursor-pointer transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0 overflow-hidden hover:brightness-110"
-                                        title={`Tarefa: ${task.name}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''}${task.client_name ? ` (${task.client_name})` : ''}`}
+                                        className={cn(
+                                          'relative overflow-hidden py-0.5 sm:py-1 rounded text-left cursor-pointer transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0 hover:brightness-110',
+                                          task.catColor ? 'pl-2.5 sm:pl-3 pr-1 sm:pr-2' : 'px-1 sm:px-2'
+                                        )}
+                                        title={`Tarefa: ${task.name}${task.catName ? ` | Categoria: ${task.catName}` : ''}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''}${task.client_name ? ` (${task.client_name})` : ''}`}
                                       >
+                                        {task.catColor && (
+                                          <span
+                                            className="absolute inset-y-0 left-0 w-1.5 sm:w-2 border-r border-white/40"
+                                            style={{ backgroundColor: task.catColor }}
+                                            title={task.catName ? `Categoria: ${task.catName}` : 'Cor da categoria'}
+                                          />
+                                        )}
                                         <div className="flex items-center justify-between gap-1">
                                           <p className="font-bold text-[9px] sm:text-[11px] text-white leading-tight truncate">
                                             {task.name}

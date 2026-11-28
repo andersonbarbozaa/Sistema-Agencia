@@ -31,6 +31,8 @@ export default function AgendaPage() {
   const [events, setEvents] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [hoveredCalendarDate, setHoveredCalendarDate] = useState<string | null>(null);
   // Custom Calendars State (Plano Corporativo)
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [customCalendars, setCustomCalendars] = useState<any[]>([]);
@@ -70,6 +72,7 @@ export default function AgendaPage() {
     end_time: '11:00',
     location: '',
     client_id: '',
+    category_id: '',
     visibility: 'grupo',
     calendar_id: '',
     notes: '',
@@ -89,6 +92,7 @@ export default function AgendaPage() {
         end_time: '11:00',
         location: '',
         client_id: '',
+        category_id: '',
         visibility: 'grupo',
         calendar_id: '',
         notes: '',
@@ -169,12 +173,13 @@ export default function AgendaPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [userRes, evtRes, tasksRes, clientsRes, calRes] = await Promise.all([
+      const [userRes, evtRes, tasksRes, clientsRes, calRes, catRes] = await Promise.all([
         fetch('/api/auth/me', { cache: 'no-store' }),
         fetch('/api/calendar', { cache: 'no-store' }),
         fetch('/api/tasks', { cache: 'no-store' }),
         fetch('/api/clients', { cache: 'no-store' }),
         fetch('/api/custom-calendars', { cache: 'no-store' }),
+        fetch('/api/categories?type=tasks', { cache: 'no-store' }),
       ]);
 
       if (userRes && userRes.ok) {
@@ -197,6 +202,10 @@ export default function AgendaPage() {
       if (calRes.ok) {
         const cd = await calRes.json();
         setCustomCalendars(cd.calendars || cd.data || []);
+      }
+      if (catRes && catRes.ok) {
+        const ct = await catRes.json();
+        setCategories(ct.task_categories || []);
       }
     } catch (err) {
       console.error(err);
@@ -311,6 +320,7 @@ export default function AgendaPage() {
             start_date: newEvent.event_date,
             delivery_date: newEvent.end_date && newEvent.end_date >= newEvent.event_date ? newEvent.end_date : newEvent.event_date,
             client_id: newEvent.client_id,
+            category_id: newEvent.category_id || null,
             visibility: newEvent.visibility,
             calendar_id: newEvent.calendar_id,
           }),
@@ -326,6 +336,7 @@ export default function AgendaPage() {
             end_time: '11:00',
             location: '',
             client_id: '',
+            category_id: '',
             visibility: 'grupo',
             calendar_id: '',
             notes: '',
@@ -363,6 +374,7 @@ export default function AgendaPage() {
           end_time: '11:00',
           location: '',
           client_id: '',
+          category_id: '',
           visibility: 'grupo',
           calendar_id: '',
           notes: '',
@@ -535,6 +547,7 @@ export default function AgendaPage() {
     const s = (status || '').toLowerCase();
     if (s.includes('conclu') || s.includes('finaliz')) return '#059669';
     if (s.includes('atrasad')) return '#e11d48';
+    if (s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ')) return '#4f46e5';
     if (s.includes('aprovad')) return '#2563eb';
     if (s.includes('aprov')) return '#9333ea';
     if (s.includes('altera')) return '#f59e0b';
@@ -546,6 +559,7 @@ export default function AgendaPage() {
     const s = (status || '').toLowerCase();
     if (s.includes('conclu') || s.includes('finaliz')) return 'bg-emerald-600 hover:bg-emerald-700';
     if (s.includes('atrasad')) return 'bg-rose-600 hover:bg-rose-700';
+    if (s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ')) return 'bg-indigo-600 hover:bg-indigo-700';
     if (s.includes('aprovad')) return 'bg-blue-600 hover:bg-blue-700';
     if (s.includes('aprov')) return 'bg-purple-600 hover:bg-purple-700';
     if (s.includes('altera')) return 'bg-amber-500 hover:bg-amber-600';
@@ -571,6 +585,8 @@ export default function AgendaPage() {
         location: evt.location,
         status: evt.visibility,
         calendarId: evt.calendar_id,
+        categoryName: cal?.name || null,
+        categoryColor: evt.category_color || cal?.color || null,
         clientName: evt.client_name || '',
         hexColor: cal?.color || '#2563eb',
         raw: evt,
@@ -601,6 +617,16 @@ export default function AgendaPage() {
             }
           } catch {}
         }
+        const catObj = categories.find(
+          (c) =>
+            c.id === task.category_id ||
+            (task.category_name && c.name && c.name.toLowerCase() === task.category_name.toLowerCase()) ||
+            (task.category_id && c.name && c.name.toLowerCase() === task.category_id.toLowerCase())
+        );
+        const hasCategory = Boolean(task.category_id || task.category_name);
+        const resolvedCatColor = task.category_color || catObj?.color || (hasCategory ? '#3b82f6' : null);
+        const resolvedCatName = task.category_name || catObj?.name || null;
+
         return {
           id: `task-${task.id}`,
           type: 'task' as const,
@@ -612,8 +638,8 @@ export default function AgendaPage() {
           location: task.client_name,
           status: task.status,
           calendarId: task.calendar_id,
-          categoryName: task.category_name,
-          categoryColor: task.category_color,
+          categoryName: resolvedCatName,
+          categoryColor: resolvedCatColor,
           clientName: task.client_name,
           checklistTotal,
           checklistCompleted,
@@ -782,7 +808,20 @@ export default function AgendaPage() {
                 );
 
                 return (
-                  <div key={weekIdx} className="relative min-h-[82px] sm:min-h-[120px] flex flex-col">
+                  <div
+                    key={weekIdx}
+                    className="relative min-h-[82px] sm:min-h-[120px] flex flex-col"
+                    onMouseMove={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      if (rect.width <= 0) return;
+                      const colIdx = Math.min(6, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * 7)));
+                      const targetDate = weekDays[colIdx]?.dateStr || null;
+                      if (hoveredCalendarDate !== targetDate) {
+                        setHoveredCalendarDate(targetDate);
+                      }
+                    }}
+                    onMouseLeave={() => setHoveredCalendarDate(null)}
+                  >
                     {/* Fundo das 7 colunas da semana com bordas verticais contínuas */}
                     <div className="absolute inset-0 grid grid-cols-7 divide-x divide-gray-100 dark:divide-gray-750 pointer-events-none">
                       {weekDays.map((cell, cIdx) => {
@@ -803,21 +842,22 @@ export default function AgendaPage() {
                       })}
                     </div>
 
-                    {/* Linha 1: Cabeçalho com número do dia e botão + */}
+                    {/* Linha 1: Cabeçalho com número do dia e botão pequeno "+" ao lado do dia */}
                     <div className="relative z-10 grid grid-cols-7">
                       {weekDays.map((cell, cIdx) => {
                         const isToday = cell.dateStr === todayStr;
+                        const isDayHovered = hoveredCalendarDate === cell.dateStr;
                         return (
                           <div
                             key={cIdx}
                             className={cn(
-                              'px-1 sm:px-2 pt-1 sm:pt-1.5 flex items-center justify-between group',
-                              !cell.currentMonth && 'opacity-40'
+                              'px-1 sm:px-2 pt-1 sm:pt-1.5 flex items-center gap-1 group/day',
+                              !cell.currentMonth && 'opacity-50'
                             )}
                           >
                             <span
                               className={cn(
-                                'text-[10px] sm:text-xs font-bold w-4 h-4 sm:w-5 sm:h-5 flex items-center justify-center rounded-full',
+                                'text-[10px] sm:text-xs font-bold w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center rounded-full shrink-0',
                                 isToday
                                   ? 'bg-blue-600 text-white shadow-xs'
                                   : cell.currentMonth
@@ -827,10 +867,11 @@ export default function AgendaPage() {
                             >
                               {cell.day}
                             </span>
-                            {cell.currentMonth && (
+                            {currentUser?.role !== 'CLIENTE' && (
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   setNewEvent((prev) => ({
                                     ...prev,
                                     event_date: cell.dateStr,
@@ -838,10 +879,15 @@ export default function AgendaPage() {
                                   }));
                                   setShowCreateModal(true);
                                 }}
-                                className="opacity-0 group-hover:opacity-100 hover:opacity-100 p-0.5 text-gray-400 hover:text-blue-600 transition-opacity"
-                                title="Adicionar neste dia"
+                                className={cn(
+                                  'w-4 h-4 sm:w-5 sm:h-5 rounded-md flex items-center justify-center text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/70 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 dark:hover:text-white border border-blue-200 dark:border-blue-800 shadow-2xs transition-all cursor-pointer shrink-0',
+                                  isDayHovered
+                                    ? 'opacity-100 scale-100'
+                                    : 'opacity-0 scale-95 pointer-events-none group-hover/day:opacity-100 group-hover/day:scale-100 group-hover/day:pointer-events-auto'
+                                )}
+                                title={`Criar item em ${formatDate(cell.dateStr)}`}
                               >
-                                <Plus className="w-3.5 h-3.5" />
+                                <Plus className="w-3 h-3 stroke-[2.5]" />
                               </button>
                             )}
                           </div>
@@ -865,6 +911,8 @@ export default function AgendaPage() {
                           const cal = customCalendars.find((c) => c.id === item.calendarId);
                           const lineColor = isEvent ? (cal?.color || '#2563eb') : item.hexColor;
                           const endDayFormatted = item.endDate.split('-').slice(1).reverse().join('/');
+                          const catColor = (item as any).categoryColor;
+                          const catName = (item as any).categoryName;
 
                           return (
                             <div
@@ -872,13 +920,23 @@ export default function AgendaPage() {
                               style={{ gridColumn: `${startCol + 1} / span ${span}` }}
                               onClick={() => handleAgendaItemClick(item)}
                               className="px-1 sm:px-1.5 flex items-center cursor-pointer group/span min-w-0"
-                              title={`${item.title} (${formatDate(item.startDate)} até ${formatDate(item.endDate)})`}
+                              title={`${item.title}${catName ? ` | Categoria: ${catName}` : ''} (${formatDate(item.startDate)} até ${formatDate(item.endDate)})`}
                             >
                               {/* Card Principal na coluna inicial */}
                               <div
                                 style={{ backgroundColor: lineColor }}
-                                className="px-1.5 py-0.5 rounded text-left shadow-2xs text-white flex flex-col gap-0.5 min-w-0 max-w-[135px] sm:max-w-[185px] shrink-0 group-hover/span:brightness-110 transition-all"
+                                className={cn(
+                                  'relative overflow-hidden py-0.5 rounded text-left shadow-2xs text-white flex flex-col gap-0.5 min-w-0 max-w-[135px] sm:max-w-[185px] shrink-0 group-hover/span:brightness-110 transition-all',
+                                  catColor ? 'pl-2.5 sm:pl-3 pr-1.5' : 'px-1.5'
+                                )}
                               >
+                                {catColor && (
+                                  <span
+                                    className="absolute inset-y-0 left-0 w-1.5 sm:w-2 border-r border-white/40"
+                                    style={{ backgroundColor: catColor }}
+                                    title={catName ? `Categoria: ${catName}` : 'Cor da categoria'}
+                                  />
+                                )}
                                 <div className="flex items-center justify-between gap-1">
                                   <p className="font-bold text-[9px] sm:text-[10px] leading-tight truncate text-white">
                                     {item.title}
@@ -949,6 +1007,8 @@ export default function AgendaPage() {
                             {singleDayItems.map((item) => {
                               const isEvent = item.type === 'event';
                               const cal = customCalendars.find((c) => c.id === item.calendarId);
+                              const catColor = (item as any).categoryColor;
+                              const catName = (item as any).categoryName;
 
                               return (
                                 <div
@@ -956,13 +1016,21 @@ export default function AgendaPage() {
                                   onClick={() => handleAgendaItemClick(item)}
                                   style={isEvent && cal?.color ? { backgroundColor: cal.color } : undefined}
                                   className={cn(
-                                    'px-1.5 py-0.5 rounded text-left cursor-pointer transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0 overflow-hidden',
+                                    'relative overflow-hidden py-0.5 rounded text-left cursor-pointer transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0',
+                                    catColor ? 'pl-2.5 sm:pl-3 pr-1.5' : 'px-1.5',
                                     isEvent
                                       ? (!cal?.color && 'bg-blue-600 hover:bg-blue-700')
                                       : getStatusPillColor(item.status)
                                   )}
-                                  title={`${item.title}${item.clientName || item.location ? ` | ${item.clientName || item.location}` : ''}`}
+                                  title={`${item.title}${catName ? ` | Categoria: ${catName}` : ''}${item.clientName || item.location ? ` | ${item.clientName || item.location}` : ''}`}
                                 >
+                                  {catColor && (
+                                    <span
+                                      className="absolute inset-y-0 left-0 w-1.5 sm:w-2 border-r border-white/40"
+                                      style={{ backgroundColor: catColor }}
+                                      title={catName ? `Categoria: ${catName}` : 'Cor da categoria'}
+                                    />
+                                  )}
                                   <div className="flex items-center justify-between gap-1">
                                     <p className="font-bold text-[9px] sm:text-[10px] leading-tight truncate text-white">
                                       {item.title}
@@ -1284,6 +1352,26 @@ export default function AgendaPage() {
                   ))}
                 </select>
               </div>
+
+              {createItemType === 'task' && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Categoria da Tarefa
+                  </label>
+                  <select
+                    value={newEvent.category_id}
+                    onChange={(e) => setNewEvent({ ...newEvent, category_id: e.target.value })}
+                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">Sem categoria específica</option>
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Controle de Visibilidade (Plano Equipe Pro) */}
               <div>

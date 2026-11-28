@@ -50,13 +50,13 @@ export async function GET(request: Request, { params }: RouteParams) {
     const taskRow = await db
       .prepare(`
         SELECT t.*, COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_name,
-               tc.name as category_name, tc.color as category_color,
+               COALESCE(tc.name, t.category_id) as category_name, tc.color as category_color,
                u.name as created_by_name,
                (SELECT status FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_status,
                (SELECT id FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_id
         FROM tasks t
         LEFT JOIN clients c ON t.client_id = c.id
-        LEFT JOIN task_categories tc ON t.category_id = tc.id
+        LEFT JOIN task_categories tc ON (t.category_id = tc.id OR lower(t.category_id) = lower(tc.name))
         LEFT JOIN users u ON t.created_by = u.id
         WHERE t.id = ? OR t.id = ? OR t.id = ?
       `)
@@ -410,13 +410,13 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const updatedRaw = await db
       .prepare(`
         SELECT t.*, COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_name,
-               tc.name as category_name, tc.color as category_color,
+               COALESCE(tc.name, t.category_id) as category_name, tc.color as category_color,
                u.name as created_by_name,
                (SELECT status FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_status,
                (SELECT id FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_id
         FROM tasks t
         LEFT JOIN clients c ON t.client_id = c.id
-        LEFT JOIN task_categories tc ON t.category_id = tc.id
+        LEFT JOIN task_categories tc ON (t.category_id = tc.id OR lower(t.category_id) = lower(tc.name))
         LEFT JOIN users u ON t.created_by = u.id
         WHERE t.id = ?
       `)
