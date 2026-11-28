@@ -4916,11 +4916,11 @@ function SettingsContent() {
                         </span>
                       </div>
 
-                      <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl sm:col-span-2">
-                        <span className="block text-[11px] font-bold text-blue-700 mb-1">Tempo de Contrato (Vigência do Acesso)</span>
+                      <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl sm:col-span-2">
+                        <span className="block text-[11px] font-semibold text-gray-500 mb-1">Tempo de Contrato (Vigência do Acesso)</span>
                         <span className={cn(
-                          'font-bold text-xs',
-                          isContractExpired(editingUser.contract_ends_at) ? 'text-red-700' : 'text-gray-900'
+                          'font-semibold text-xs',
+                          isContractExpired(editingUser.contract_ends_at) ? 'text-red-600' : 'text-gray-900'
                         )}>
                           {formatContractDurationLabel(
                             editingUser.contract_duration_value,

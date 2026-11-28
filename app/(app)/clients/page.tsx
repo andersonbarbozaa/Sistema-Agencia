@@ -1248,14 +1248,14 @@ export default function ClientsPage() {
                         ) : '-'}
                       </p>
                     </div>
-                    <div className="p-3 bg-blue-50/60 border border-blue-100 rounded-xl col-span-2">
-                      <span className="text-blue-700 font-bold flex items-center gap-1.5">
+                    <div className="p-3 bg-gray-50 rounded-xl col-span-2">
+                      <span className="text-gray-400 font-medium flex items-center gap-1.5">
                         <Clock size={13} />
                         <span>Tempo de Contrato / Vigência do Acesso:</span>
                       </span>
                       <p className={cn(
-                        'font-bold mt-1',
-                        isContractExpired(selectedClient.contract_ends_at) ? 'text-red-700' : 'text-gray-900'
+                        'font-semibold mt-1',
+                        isContractExpired(selectedClient.contract_ends_at) ? 'text-red-600' : 'text-gray-800'
                       )}>
                         {formatContractDurationLabel(
                           selectedClient.contract_duration_value,
