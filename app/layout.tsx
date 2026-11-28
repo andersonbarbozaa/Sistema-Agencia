@@ -2,13 +2,46 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import ThemeSynchronizer from '@/components/ThemeSynchronizer';
+import { getDb } from '@/lib/db';
+import { getSessionUser } from '@/lib/auth';
 
 const inter = Inter({ subsets: ['latin'] });
 
-export const metadata: Metadata = {
-  title: 'PixelCraft — Sistema de Gestão',
-  description: 'Sistema de gerenciamento para agência audiovisual e criativa',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  let companyName = 'Sistema de Gestão';
+  let companyDesc = 'Sistema de gerenciamento para agência audiovisual e criativa';
+  try {
+    const user = await getSessionUser();
+    if (user?.workspace_name) {
+      companyName = user.workspace_name;
+      if (user.workspace_description) companyDesc = user.workspace_description;
+    } else {
+      const db = getDb();
+      const ws = await db
+        .prepare("SELECT name, description FROM workspaces WHERE id = 'ws_default' LIMIT 1")
+        .first<{ name: string; description?: string | null }>()
+        .catch(() => null);
+      if (ws?.name) {
+        companyName = ws.name;
+        if (ws.description) companyDesc = ws.description;
+      } else {
+        const anyWs = await db
+          .prepare('SELECT name, description FROM workspaces ORDER BY updated_at DESC, created_at ASC LIMIT 1')
+          .first<{ name: string; description?: string | null }>()
+          .catch(() => null);
+        if (anyWs?.name) {
+          companyName = anyWs.name;
+          if (anyWs.description) companyDesc = anyWs.description;
+        }
+      }
+    }
+  } catch {}
+
+  return {
+    title: companyName,
+    description: companyDesc,
+  };
+}
 
 export default function RootLayout({
   children,

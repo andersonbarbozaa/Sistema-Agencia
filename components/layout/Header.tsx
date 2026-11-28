@@ -372,6 +372,31 @@ export default function Header({ user }: HeaderProps) {
   const companyName = user.workspace_name || 'PixelCraft Studio';
   const companyLogo = user.workspace_logo;
 
+  const [liveCompanyName, setLiveCompanyName] = useState(companyName);
+
+  useEffect(() => {
+    if (user.workspace_name) {
+      setLiveCompanyName(user.workspace_name);
+    }
+  }, [user.workspace_name]);
+
+  useEffect(() => {
+    const onWsUpdated = (e: Event) => {
+      const customEvt = e as CustomEvent;
+      if (customEvt?.detail?.workspace_name) {
+        setLiveCompanyName(customEvt.detail.workspace_name);
+      }
+    };
+    window.addEventListener('workspace-updated', onWsUpdated);
+    return () => window.removeEventListener('workspace-updated', onWsUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && liveCompanyName) {
+      document.title = liveCompanyName;
+    }
+  }, [liveCompanyName, pathname]);
+
   const totalResults =
     searchResults.tasks.length +
     searchResults.clients.length +

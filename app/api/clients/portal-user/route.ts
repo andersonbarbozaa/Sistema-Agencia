@@ -170,9 +170,12 @@ export async function POST(request: NextRequest) {
 
     const host = request.headers.get('host') || 'localhost:3000';
     const protocol = host.includes('localhost') ? 'http' : 'https';
-    const loginUrl = `${protocol}://${host}/login?portal=cliente`;
+    const wsRecord = await db.prepare('SELECT id, name, invite_code FROM workspaces WHERE id = ?').bind(wsId).first<any>().catch(() => null);
+    const wsParam = wsRecord?.invite_code || wsId;
+    const agencyName = wsRecord?.name || currentUser.workspace_name || 'a agência';
+    const loginUrl = `${protocol}://${host}/login?portal=cliente&workspace=${encodeURIComponent(wsParam)}`;
 
-    const inviteMessage = `Olá, ${resolvedName}! Seu acesso ao Portal do Cliente da agência está pronto.\n\n🔗 Link de Acesso: ${loginUrl}\n📧 E-mail: ${cleanEmail}\n🔑 Senha: ${password}\n\nNo portal você pode aprovar, reprovar e acompanhar todas as suas demandas em tempo real.`;
+    const inviteMessage = `Olá, ${resolvedName}! Seu acesso ao Portal do Cliente de ${agencyName} está pronto.\n\n🔗 Link de Acesso: ${loginUrl}\n📧 E-mail: ${cleanEmail}\n🔑 Senha: ${password}\n\nNo portal você pode aprovar, reprovar e acompanhar todas as suas demandas em tempo real.`;
 
     return NextResponse.json({
       success: true,

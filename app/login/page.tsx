@@ -14,6 +14,15 @@ export default function LoginPage() {
   const [clientOptions, setClientOptions] = useState<any[] | null>(null);
   const [selectingClient, setSelectingClient] = useState(false);
   const [isPortalClient, setIsPortalClient] = useState(false);
+  const [companyBrand, setCompanyBrand] = useState<{
+    name: string;
+    description: string | null;
+    logo_url: string | null;
+  }>({
+    name: '',
+    description: null,
+    logo_url: null,
+  });
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -26,6 +35,26 @@ export default function LoginPage() {
       if (portal === 'cliente' || tipo === 'cliente' || role === 'cliente') {
         setIsPortalClient(true);
       }
+      const wsCode = params.get('workspace') || params.get('ws') || params.get('invite') || params.get('code') || '';
+      const endpoint = wsCode
+        ? `/api/workspaces/invite-info?code=${encodeURIComponent(wsCode)}`
+        : '/api/workspaces/invite-info';
+
+      fetch(endpoint)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.workspace) {
+            setCompanyBrand({
+              name: data.workspace.name || 'Sistema de Gestão',
+              description: data.workspace.description || null,
+              logo_url: data.workspace.logo_url || null,
+            });
+            if (data.workspace.name && typeof document !== 'undefined') {
+              document.title = data.workspace.name;
+            }
+          }
+        })
+        .catch(() => {});
     }
   }, []);
 
@@ -84,12 +113,24 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         {/* Logo / Brand */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-600 rounded-2xl mb-4 shadow-lg shadow-blue-600/20">
-            <span className="text-2xl font-bold text-white">P</span>
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-600 rounded-2xl mb-4 shadow-lg shadow-blue-600/20 overflow-hidden ring-2 ring-blue-500/20">
+            {companyBrand.logo_url ? (
+              <img
+                src={companyBrand.logo_url}
+                alt={companyBrand.name || 'Logo'}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span className="text-2xl font-bold text-white">
+                {(companyBrand.name || 'S').charAt(0).toUpperCase()}
+              </span>
+            )}
           </div>
-          <h1 className="text-2xl font-bold text-gray-900">PixelCraft Studio</h1>
+          <h1 className="text-2xl font-bold text-gray-900">
+            {companyBrand.name || 'Sistema de Gestão'}
+          </h1>
           <p className="text-gray-500 text-sm mt-1">
-            {isPortalClient ? 'Portal do Cliente' : 'Sistema de Gestão Criativa'}
+            {isPortalClient ? 'Portal do Cliente' : (companyBrand.description || 'Sistema de Gestão Criativa')}
           </p>
         </div>
 

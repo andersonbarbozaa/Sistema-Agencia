@@ -41,7 +41,7 @@ export default function ContractDurationSelector({
   const previewEndDate = numVal && numVal > 0 ? calculateContractEndDate(numVal, activeUnit) : null;
 
   return (
-    <div className="p-3.5 bg-blue-50/50 border border-blue-200/80 rounded-2xl space-y-3">
+    <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <label className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
@@ -69,7 +69,7 @@ export default function ContractDurationSelector({
                 'px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 border cursor-pointer',
                 active
                   ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-white text-gray-700 border-gray-200 hover:border-blue-400 hover:text-blue-600'
+                  : 'bg-gray-100 text-gray-700 border-gray-200 hover:border-blue-400 hover:text-blue-600'
               )}
             >
               {active && <Check size={12} />}
@@ -86,7 +86,7 @@ export default function ContractDurationSelector({
               'px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1 border cursor-pointer',
               isUnlimited
                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                : 'bg-white text-gray-600 border-gray-200 hover:border-emerald-400 hover:text-emerald-700'
+                : 'bg-gray-100 text-gray-600 border-gray-200 hover:border-emerald-400 hover:text-emerald-600'
             )}
           >
             <Infinity size={13} />
@@ -96,8 +96,8 @@ export default function ContractDurationSelector({
       </div>
 
       {/* Campo Personalizado: Digitar valor + Escolher Dia, Semana, Mês ou Ano */}
-      <div className="pt-2 border-t border-blue-200/60 flex flex-col sm:flex-row sm:items-center gap-2">
-        <span className="text-[11px] font-semibold text-gray-700 shrink-0">
+      <div className="pt-2 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center gap-2">
+        <span className="text-[11px] font-semibold text-gray-600 shrink-0">
           Ou digite um tempo personalizado:
         </span>
         <div className="flex items-center gap-2 flex-1">
@@ -118,7 +118,7 @@ export default function ContractDurationSelector({
                 onChange(parsed, activeUnit);
               }
             }}
-            className="w-28 px-3 py-1.5 text-xs bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-gray-900"
+            className="w-28 px-3 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-gray-900"
           />
 
           <select
@@ -127,7 +127,7 @@ export default function ContractDurationSelector({
               const newUnit = e.target.value;
               onChange(numVal && numVal > 0 ? numVal : 1, newUnit);
             }}
-            className="px-3 py-1.5 text-xs bg-white border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-semibold text-gray-800 cursor-pointer"
+            className="px-3 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-semibold text-gray-900 cursor-pointer"
           >
             <option value="dia">Dia(s)</option>
             <option value="semana">Semana(s)</option>
@@ -138,18 +138,18 @@ export default function ContractDurationSelector({
       </div>
 
       {/* Preview da Data de Expiração */}
-      <div className="text-[11px] flex items-center justify-between pt-1 text-gray-600">
+      <div className="text-[11px] flex items-center justify-between pt-1 text-gray-500">
         {previewEndDate ? (
-          <span className="font-semibold text-blue-800">
+          <span className="font-semibold text-blue-600">
             Acesso ficará ativo até:{' '}
             <strong>{new Date(previewEndDate).toLocaleDateString('pt-BR')}</strong> (bloqueio automático após esta data)
           </span>
         ) : currentEndsAt ? (
-          <span className="font-semibold text-amber-800">
+          <span className="font-semibold text-amber-600">
             Vencimento atual registrado: <strong>{new Date(currentEndsAt).toLocaleDateString('pt-BR')}</strong>
           </span>
         ) : (
-          <span className="text-emerald-700 font-semibold">
+          <span className="text-emerald-600 font-semibold">
             Acesso ativo por tempo indeterminado (sem bloqueio automático por data).
           </span>
         )}

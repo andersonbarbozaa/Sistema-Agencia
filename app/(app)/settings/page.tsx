@@ -477,6 +477,7 @@ function SettingsContent() {
     phone: '',
     role: 'COLABORADOR',
     position_id: '',
+    job_title: '',
     client_id: '',
     is_partner: 0,
     status: 'ativo',
@@ -492,6 +493,7 @@ function SettingsContent() {
     phone: '',
     role: 'COLABORADOR',
     position_id: '',
+    job_title: '',
     client_id: '',
     is_partner: 0,
     status: 'ativo',
@@ -1010,6 +1012,7 @@ function SettingsContent() {
       setProfileSaving(true);
       const userPayload: any = {
         name: profileForm.name,
+        email: profileForm.email?.trim() || currentUser.email,
         phone: profileForm.phone,
         job_title: profileForm.job_title || 'Administrador',
         avatar_url: profileForm.avatar_url,
@@ -1265,6 +1268,7 @@ function SettingsContent() {
           phone: '',
           role: 'COLABORADOR',
           position_id: '',
+          job_title: '',
           client_id: '',
           is_partner: 0,
           status: 'ativo',
@@ -1289,12 +1293,14 @@ function SettingsContent() {
     const linkedCli = clients.find((c) => c.id === user.client_id);
     const cVal = user.contract_duration_value ?? linkedCli?.contract_duration_value ?? null;
     const cUnit = user.contract_duration_unit ?? linkedCli?.contract_duration_unit ?? 'mes';
+    const currentPosName = positions.find((p) => p.id === user.position_id)?.name || user.position_name || '';
     setEditUserForm({
       name: user.name || '',
       email: user.email || '',
       phone: user.phone || '',
       role: user.role || 'COLABORADOR',
       position_id: user.position_id || '',
+      job_title: user.job_title || currentPosName || '',
       client_id: user.client_id || '',
       is_partner: user.is_partner ? 1 : 0,
       status: user.status || 'ativo',
@@ -1310,11 +1316,15 @@ function SettingsContent() {
 
     try {
       setIsSubmitting(true);
+      const selectedPos = positions.find((p) => p.id === editUserForm.position_id);
+      const resolvedJobTitle = editUserForm.job_title.trim() || selectedPos?.name || (editUserForm.role === 'ADMINISTRADOR' ? 'Administrador' : editUserForm.role === 'CLIENTE' ? 'Cliente' : 'Colaborador');
       const payload: any = {
         name: editUserForm.name,
+        email: editUserForm.email.trim(),
         phone: editUserForm.phone,
         role: editUserForm.role,
         position_id: editUserForm.position_id || null,
+        job_title: resolvedJobTitle,
         client_id: editUserForm.client_id || null,
         is_partner: editUserForm.is_partner,
         status: editUserForm.status,
@@ -2047,12 +2057,19 @@ function SettingsContent() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">E-mail</label>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">E-mail *</label>
                   <input
                     type="email"
-                    disabled
+                    required
+                    disabled={currentUser?.role !== 'ADMINISTRADOR'}
                     value={profileForm.email}
-                    className="w-full px-3 py-2 bg-gray-100 border border-gray-200 rounded-xl text-xs text-gray-500 cursor-not-allowed"
+                    onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
+                    className={cn(
+                      'w-full px-3 py-2 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500',
+                      currentUser?.role === 'ADMINISTRADOR'
+                        ? 'bg-white text-gray-900'
+                        : 'bg-gray-100 text-gray-500 cursor-not-allowed'
+                    )}
                   />
                 </div>
 
@@ -4659,19 +4676,50 @@ function SettingsContent() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Cargo / Especialidade</label>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Especialidade (Lista de Cargos)</label>
                   <select
                     value={newUser.position_id}
-                    onChange={(e) => setNewUser({ ...newUser, position_id: e.target.value })}
+                    onChange={(e) => {
+                      const posId = e.target.value;
+                      const posObj = positions.find((p) => p.id === posId);
+                      setNewUser({
+                        ...newUser,
+                        position_id: posId,
+                        job_title: posObj ? posObj.name : newUser.job_title,
+                      });
+                    }}
                     className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">Nenhum cargo</option>
+                    <option value="">Nenhum cargo da lista</option>
                     {positions.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Cargo / Função</label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Editor de Vídeo, Social Media, Diretor..."
+                    value={newUser.job_title}
+                    onChange={(e) => setNewUser({ ...newUser, job_title: e.target.value })}
+                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Telefone / WhatsApp</label>
+                  <input
+                    type="text"
+                    placeholder="(18) 99999-9999"
+                    value={newUser.phone}
+                    onChange={(e) => setNewUser({ ...newUser, phone: e.target.value })}
+                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
               </div>
 
@@ -4832,11 +4880,11 @@ function SettingsContent() {
                   </div>
 
                   <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl">
-                    <span className="block text-[11px] font-semibold text-gray-500 mb-1">Cargo / Especialidade</span>
+                    <span className="block text-[11px] font-semibold text-gray-500 mb-1">Cargo / Função</span>
                     <span className="font-semibold text-gray-900">
-                      {positions.find((p) => p.id === editingUser.position_id)?.name ||
+                      {editingUser.job_title ||
+                        positions.find((p) => p.id === editingUser.position_id)?.name ||
                         editingUser.position_name ||
-                        editingUser.job_title ||
                         'Sem cargo atribuído'}
                     </span>
                   </div>
@@ -4908,15 +4956,28 @@ function SettingsContent() {
               </div>
             ) : (
               <form onSubmit={handleUpdateUser} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Nome Completo *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editUserForm.name}
-                    onChange={(e) => setEditUserForm({ ...editUserForm, name: e.target.value })}
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Nome Completo *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editUserForm.name}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">E-mail *</label>
+                    <input
+                      type="email"
+                      required
+                      value={editUserForm.email}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, email: e.target.value })}
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4944,6 +5005,53 @@ function SettingsContent() {
                       <option value="inativo">Inativo / Bloqueado</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Cargo / Função</label>
+                    <input
+                      type="text"
+                      placeholder="Digite o cargo ou função..."
+                      value={editUserForm.job_title}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, job_title: e.target.value })}
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Especialidade (Lista de Cargos)</label>
+                    <select
+                      value={editUserForm.position_id}
+                      onChange={(e) => {
+                        const posId = e.target.value;
+                        const posObj = positions.find((p) => p.id === posId);
+                        setEditUserForm({
+                          ...editUserForm,
+                          position_id: posId,
+                          job_title: posObj ? posObj.name : editUserForm.job_title,
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Manter cargo digitado / Nenhum da lista</option>
+                      {positions.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Telefone / WhatsApp</label>
+                  <input
+                    type="text"
+                    value={editUserForm.phone}
+                    onChange={(e) => setEditUserForm({ ...editUserForm, phone: e.target.value })}
+                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
 
                 {editUserForm.role === 'CLIENTE' && (
@@ -4978,34 +5086,6 @@ function SettingsContent() {
                     />
                   </div>
                 )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Cargo / Especialidade</label>
-                    <select
-                      value={editUserForm.position_id}
-                      onChange={(e) => setEditUserForm({ ...editUserForm, position_id: e.target.value })}
-                      className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="">Nenhum cargo</option>
-                      {positions.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Telefone / WhatsApp</label>
-                    <input
-                      type="text"
-                      value={editUserForm.phone}
-                      onChange={(e) => setEditUserForm({ ...editUserForm, phone: e.target.value })}
-                      className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                </div>
 
                 <div className="flex items-center gap-2 pt-1">
                   <input

@@ -16,7 +16,7 @@ function RegisterForm() {
   const contractValParam = searchParams.get('contract_val') || '';
   const contractUnitParam = searchParams.get('contract_unit') || '';
 
-  const [inviteWorkspace, setInviteWorkspace] = useState<{ id: string; name: string; description: string | null } | null>(null);
+  const [inviteWorkspace, setInviteWorkspace] = useState<{ id: string; name: string; description: string | null; logo_url?: string | null } | null>(null);
   const [loadingInvite, setLoadingInvite] = useState(false);
 
   // Form Fields (Nome *, E-mail *, Telefone opcional, Senha *)
@@ -43,6 +43,9 @@ function RegisterForm() {
         if (res.ok) {
           const data = await res.json();
           setInviteWorkspace(data.workspace);
+          if (data.workspace?.name && typeof document !== 'undefined') {
+            document.title = data.workspace.name;
+          }
         } else {
           setError('Link de convite inválido ou expirado.');
         }
@@ -104,8 +107,18 @@ function RegisterForm() {
       <div className="w-full max-w-md my-auto py-4">
         {/* Header Branding */}
         <div className="text-center mb-4">
-          <div className="inline-flex items-center justify-center w-12 h-12 bg-blue-600 rounded-2xl mb-2 shadow-lg shadow-blue-600/30">
-            <span className="text-xl font-black text-white">P</span>
+          <div className="inline-flex items-center justify-center w-14 h-14 bg-blue-600 rounded-2xl mb-2 shadow-lg shadow-blue-600/30 overflow-hidden ring-2 ring-blue-500/20">
+            {inviteWorkspace?.logo_url ? (
+              <img
+                src={inviteWorkspace.logo_url}
+                alt={inviteWorkspace.name}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span className="text-xl font-black text-white">
+                {(inviteWorkspace?.name || 'S').charAt(0).toUpperCase()}
+              </span>
+            )}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
             {inviteWorkspace ? inviteWorkspace.name : 'Criar Conta'}
