@@ -54,6 +54,8 @@ export async function GET(request: Request) {
 
     const baseSelect = `
       SELECT t.*, COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_name,
+      c.name as client_person_name,
+      COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_company_name,
       COALESCE(tc.name, t.category_id) as category_name, tc.color as category_color,
              u.name as created_by_name,
              (SELECT COUNT(*) FROM task_media_links WHERE task_id = t.id) as media_links_count,

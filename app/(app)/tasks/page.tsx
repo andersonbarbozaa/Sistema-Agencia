@@ -33,6 +33,7 @@ import {
   Check,
   CheckSquare,
   Maximize2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Task, TaskMediaLink, TaskComment, TaskStatus, TaskChecklistItem } from '@/types';
 import { formatDate, formatCurrency, cn } from '@/lib/utils';
@@ -316,6 +317,42 @@ const STATUS_COLUMNS: TaskStatus[] = [
   'Concluída',
 ];
 
+type TaskDisplayFieldKey =
+  | 'tipo'
+  | 'categoria'
+  | 'cliente'
+  | 'empresa'
+  | 'status'
+  | 'entrega'
+  | 'checklist'
+  | 'valor'
+  | 'responsaveis';
+
+const TASK_DISPLAY_FIELDS: { key: TaskDisplayFieldKey; label: string; description: string }[] = [
+  { key: 'tipo', label: 'Tipo', description: 'Etapa da tarefa (Produção ou Pré-produção)' },
+  { key: 'categoria', label: 'Categoria', description: 'Nome e cor da categoria no item' },
+  { key: 'cliente', label: 'Cliente', description: 'Nome do cliente vinculado' },
+  { key: 'empresa', label: 'Empresa', description: 'Nome da empresa do cliente' },
+  { key: 'status', label: 'Status', description: 'Status atual e alerta de atraso' },
+  { key: 'entrega', label: 'Prazo / Entrega', description: 'Data de entrega da tarefa' },
+  { key: 'checklist', label: 'Checklist', description: 'Contador de itens do checklist' },
+  { key: 'valor', label: 'Valor (R$)', description: 'Valor financeiro da tarefa' },
+  { key: 'responsaveis', label: 'Responsáveis', description: 'Membros responsáveis pela tarefa' },
+];
+
+const DEFAULT_TASK_DISPLAY_FIELDS: TaskDisplayFieldKey[] = [
+  'tipo',
+  'categoria',
+  'cliente',
+  'empresa',
+  'status',
+  'entrega',
+  'checklist',
+  'valor',
+];
+
+const TASK_DISPLAY_STORAGE_KEY = 'agencia_tasks_display_fields_v1';
+
 export default function TasksPage() {
   const searchParams = useSearchParams();
   const initialTaskId = searchParams.get('id');
@@ -395,6 +432,100 @@ export default function TasksPage() {
 
   // Hovered Day in Calendar View
   const [hoveredCalendarDate, setHoveredCalendarDate] = useState<string | null>(null);
+
+  // Visible Fields in Tasks (Lista, Kanban, Calendário) persisted permanently in localStorage
+  const [visibleFields, setVisibleFields] = useState<TaskDisplayFieldKey[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(TASK_DISPLAY_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed as TaskDisplayFieldKey[];
+          }
+        }
+      } catch {}
+    }
+    return DEFAULT_TASK_DISPLAY_FIELDS;
+  });
+  const [draftVisibleFields, setDraftVisibleFields] = useState<TaskDisplayFieldKey[]>(DEFAULT_TASK_DISPLAY_FIELDS);
+  const [fieldsMenuState, setFieldsMenuState] = useState<{ x: number; y: number; openUpward: boolean } | null>(null);
+  const [fieldsSavedToast, setFieldsSavedToast] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const userKey = currentUser?.id ? `${TASK_DISPLAY_STORAGE_KEY}_${currentUser.id}` : null;
+      const raw = (userKey && window.localStorage.getItem(userKey)) || window.localStorage.getItem(TASK_DISPLAY_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setVisibleFields(parsed as TaskDisplayFieldKey[]);
+          setDraftVisibleFields(parsed as TaskDisplayFieldKey[]);
+        }
+      }
+    } catch {}
+  }, [currentUser?.id]);
+
+  const showField = (key: TaskDisplayFieldKey) => visibleFields.includes(key);
+
+  const handleSaveVisibleFields = () => {
+    setVisibleFields(draftVisibleFields);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(TASK_DISPLAY_STORAGE_KEY, JSON.stringify(draftVisibleFields));
+        if (currentUser?.id) {
+          window.localStorage.setItem(`${TASK_DISPLAY_STORAGE_KEY}_${currentUser.id}`, JSON.stringify(draftVisibleFields));
+        }
+      } catch {}
+    }
+    setFieldsMenuState(null);
+    setFieldsSavedToast(true);
+    setTimeout(() => setFieldsSavedToast(false), 2200);
+  };
+
+  const getTaskStageInfo = (task: any): { isPreProd: boolean; label: 'Pré-produção' | 'Produção' } => {
+    const st = (task?.status || '').toLowerCase();
+    const isPreProd =
+      task?.stage_type === 'pre_producao' ||
+      st.includes('pré-produ') ||
+      st.includes('pre-produ') ||
+      st.includes('pré produ') ||
+      st.includes('pre produ');
+    return {
+      isPreProd,
+      label: isPreProd ? 'Pré-produção' : 'Produção',
+    };
+  };
+
+  const getTaskClientAndCompany = (task: any) => {
+    const clientObj = clients.find((c) => c.id === task.client_id);
+    const personName = String((task as any).client_person_name || clientObj?.name || task.client_name || '').trim();
+    const companyName = String(
+      (task as any).client_company_name ||
+        clientObj?.company_name ||
+        clientObj?.trade_name ||
+        clientObj?.corporate_name ||
+        task.client_name ||
+        ''
+    ).trim();
+    return { personName, companyName };
+  };
+
+  const formatClientCompanyDisplay = (task: any) => {
+    const { personName, companyName } = getTaskClientAndCompany(task);
+    const wantsClient = showField('cliente');
+    const wantsCompany = showField('empresa');
+    if (!wantsClient && !wantsCompany) return '';
+    if (wantsClient && wantsCompany) {
+      if (companyName && personName && companyName.toLowerCase() !== personName.toLowerCase()) {
+        return `${companyName} • ${personName}`;
+      }
+      return companyName || personName || '';
+    }
+    if (wantsCompany) return companyName || personName || '';
+    return personName || companyName || '';
+  };
 
   // New Task Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -1595,6 +1726,48 @@ export default function TasksPage() {
               <option key={cat.id} value={cat.id}>{cat.name}</option>
             ))}
           </select>
+
+          {/* Seletor Flutuante: O que exibir na tarefa (Lista, Kanban e Calendário) */}
+          <button
+            type="button"
+            onClick={(e) => {
+              if (fieldsMenuState) {
+                setFieldsMenuState(null);
+              } else {
+                setDraftVisibleFields(visibleFields);
+                const rect = e.currentTarget.getBoundingClientRect();
+                const openUpward = rect.bottom + 390 > (typeof window !== 'undefined' ? window.innerHeight : 800);
+                setFieldsMenuState({
+                  x: rect.left,
+                  y: openUpward ? rect.top - 8 : rect.bottom + 6,
+                  openUpward,
+                });
+              }
+            }}
+            className={cn(
+              'px-3 py-2 text-xs font-semibold rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer select-none',
+              fieldsMenuState
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : fieldsSavedToast
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                : 'bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-750'
+            )}
+            title="Selecionar quais informações exibir nos itens da Lista, Kanban e Calendário"
+          >
+            <SlidersHorizontal size={14} className="shrink-0" />
+            <span>{fieldsSavedToast ? 'Exibição Salva!' : 'Exibir nos Itens'}</span>
+            <span
+              className={cn(
+                'px-1.5 py-0.2 rounded-full text-[10px] font-bold leading-tight',
+                fieldsMenuState
+                  ? 'bg-white/20 text-white'
+                  : 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
+              )}
+            >
+              {visibleFields.length}
+            </span>
+            <ChevronDown size={13} className={cn('shrink-0 transition-transform', fieldsMenuState && 'rotate-180')} />
+          </button>
         </div>
 
         <div className="flex items-center gap-3">
@@ -1638,6 +1811,116 @@ export default function TasksPage() {
         </div>
       </div>
 
+      {/* CAIXA FLUTUANTE DE MULTI-SELEÇÃO DE CAMPOS VISÍVEIS */}
+      {fieldsMenuState && (
+        <ModalPortal>
+          <div
+            onClick={() => setFieldsMenuState(null)}
+            className="fixed inset-0 z-[9999] bg-transparent"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: 'fixed',
+                left: `${Math.max(12, Math.min(fieldsMenuState.x, (typeof window !== 'undefined' ? window.innerWidth : 500) - 310))}px`,
+                top: fieldsMenuState.openUpward ? undefined : `${fieldsMenuState.y}px`,
+                bottom: fieldsMenuState.openUpward ? `${(typeof window !== 'undefined' ? window.innerHeight : 800) - fieldsMenuState.y}px` : undefined,
+              }}
+              className="w-72 sm:w-80 bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 p-3.5 text-xs animate-in fade-in zoom-in-95 duration-150 z-[10000]"
+            >
+              <div className="flex items-start justify-between gap-2 pb-2.5 mb-2 border-b border-gray-100 dark:border-gray-700">
+                <div>
+                  <h4 className="font-bold text-gray-900 dark:text-gray-100 text-xs">
+                    O que exibir nas tarefas
+                  </h4>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                    Aplica na Lista, Kanban e Calendário
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allKeys = TASK_DISPLAY_FIELDS.map((f) => f.key);
+                    if (draftVisibleFields.length === allKeys.length) {
+                      setDraftVisibleFields(DEFAULT_TASK_DISPLAY_FIELDS);
+                    } else {
+                      setDraftVisibleFields(allKeys);
+                    }
+                  }}
+                  className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0 cursor-pointer"
+                >
+                  {draftVisibleFields.length === TASK_DISPLAY_FIELDS.length ? 'Padrão' : 'Marcar todos'}
+                </button>
+              </div>
+
+              <div className="space-y-1 max-h-64 overflow-y-auto pr-0.5">
+                {TASK_DISPLAY_FIELDS.map((field) => {
+                  const isChecked = draftVisibleFields.includes(field.key);
+                  return (
+                    <button
+                      key={field.key}
+                      type="button"
+                      onClick={() => {
+                        setDraftVisibleFields((prev) =>
+                          prev.includes(field.key)
+                            ? prev.filter((k) => k !== field.key)
+                            : [...prev, field.key]
+                        );
+                      }}
+                      className={cn(
+                        'w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left transition-all cursor-pointer border',
+                        isChecked
+                          ? 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800/80 text-gray-900 dark:text-gray-100'
+                          : 'bg-transparent border-transparent hover:bg-gray-50 dark:hover:bg-gray-750 text-gray-600 dark:text-gray-400'
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={cn(
+                            'w-4 h-4 rounded-md flex items-center justify-center shrink-0 border transition-colors',
+                            isChecked
+                              ? 'bg-blue-600 border-blue-600 text-white'
+                              : 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600'
+                          )}
+                        >
+                          {isChecked && <Check size={11} strokeWidth={3} />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-xs leading-tight truncate">
+                            {field.label}
+                          </p>
+                          <p className="text-[10px] text-gray-400 dark:text-gray-500 truncate mt-0.5">
+                            {field.description}
+                          </p>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 mt-2.5 border-t border-gray-100 dark:border-gray-700">
+                <button
+                  type="button"
+                  onClick={() => setFieldsMenuState(null)}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveVisibleFields}
+                  className="px-4 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Check size={13} strokeWidth={2.5} />
+                  <span>Salvar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
       {/* VIEW 1: LIST VIEW (Default - Requisito 19 & 20) */}
       {viewMode === 'list' && (
         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
@@ -1655,92 +1938,125 @@ export default function TasksPage() {
                 const catColor = task.category_color || catObj?.color || '#3b82f6';
                 const catName = task.category_name || catObj?.name;
                 const chk = getTaskChecklistStats(task);
+                const stageInfo = getTaskStageInfo(task);
+                const clientCompanyLabel = formatClientCompanyDisplay(task);
 
                 return (
                   <div
                     key={task.id}
                     onClick={() => openTaskDetail(task.id)}
+                    style={showField('categoria') && catName ? { borderLeft: `4px solid ${catColor}` } : undefined}
                     className={cn(
-                      'p-3 flex flex-col justify-between h-[92px] transition-colors cursor-pointer',
+                      'p-3 flex flex-col justify-between min-h-[84px] gap-1.5 transition-colors cursor-pointer',
                       isDeletionPending
                         ? 'bg-red-50/60 dark:bg-red-950/20 text-red-900 dark:text-red-300 border-l-4 border-red-500'
                         : 'bg-white dark:bg-gray-800 hover:bg-gray-50/80 dark:hover:bg-gray-750'
                     )}
                   >
-                    {/* Acima: Data de entrega e na frente a empresa */}
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400 min-w-0 leading-none">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-semibold text-gray-700 dark:text-gray-300 shrink-0">
-                          {formatDate(task.delivery_date)}
-                        </span>
-                        <span className="shrink-0">•</span>
-                        <span className="font-medium text-gray-600 dark:text-gray-300 truncate">
-                          {task.client_name || 'Sem empresa'}
-                        </span>
-                      </div>
-                      {task.assignees && task.assignees.length > 0 && (
-                        <div className="flex -space-x-1 shrink-0">
-                          {task.assignees.slice(0, 3).map((a: any, i: number) => (
-                            <div key={i} className="w-4 h-4 rounded-full bg-blue-600 border border-white dark:border-gray-800 flex items-center justify-center text-[8px] text-white font-bold" title={a.name}>
-                              {a.name.charAt(0).toUpperCase()}
-                            </div>
-                          ))}
+                    {/* Acima: Data de entrega e na frente o cliente/empresa */}
+                    {(showField('entrega') || clientCompanyLabel || (showField('responsaveis') && task.assignees && task.assignees.length > 0)) && (
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400 min-w-0 leading-none">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {showField('entrega') && (
+                            <span className="font-semibold text-gray-700 dark:text-gray-300 shrink-0">
+                              {formatDate(task.delivery_date)}
+                            </span>
+                          )}
+                          {showField('entrega') && clientCompanyLabel && <span className="shrink-0">•</span>}
+                          {clientCompanyLabel && (
+                            <span className="font-medium text-gray-600 dark:text-gray-300 truncate">
+                              {clientCompanyLabel}
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </div>
+                        {showField('responsaveis') && task.assignees && task.assignees.length > 0 && (
+                          <div className="flex -space-x-1 shrink-0">
+                            {task.assignees.slice(0, 3).map((a: any, i: number) => (
+                              <div key={i} className="w-4 h-4 rounded-full bg-blue-600 border border-white dark:border-gray-800 flex items-center justify-center text-[8px] text-white font-bold" title={a.name}>
+                                {a.name.charAt(0).toUpperCase()}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Meio: Só o título */}
-                    <div className="font-bold text-xs text-gray-900 dark:text-gray-100 truncate leading-tight flex items-center gap-1.5">
-                      <span className="truncate">{task.name}</span>
-                      {isDeletionPending && (
-                        <span className="px-1.5 py-0.5 bg-red-600 text-white rounded text-[9px] font-bold shrink-0">
-                          Exclusão
+                    <div className="font-bold text-xs text-gray-900 dark:text-gray-100 truncate leading-tight flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="truncate">{task.name}</span>
+                        {isDeletionPending && (
+                          <span className="px-1.5 py-0.5 bg-red-600 text-white rounded text-[9px] font-bold shrink-0">
+                            Exclusão
+                          </span>
+                        )}
+                      </div>
+                      {showField('valor') && task.value && task.value > 0 ? (
+                        <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 shrink-0">
+                          {formatCurrency(task.value)}
                         </span>
-                      )}
+                      ) : null}
                     </div>
 
-                    {/* Abaixo do card: Tags de status e categoria */}
-                    <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
-                      <button
-                        type="button"
-                        title={`Status: ${task.status}. Clique para alterar`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (statusMenuState?.taskId === task.id) {
-                            setStatusMenuState(null);
-                          } else {
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const openUpward = rect.bottom + 240 > (typeof window !== 'undefined' ? window.innerHeight : 800);
-                            setStatusMenuState({
-                              taskId: task.id,
-                              currentStatus: task.status,
-                              x: rect.left,
-                              y: openUpward ? rect.top - 8 : rect.bottom + 6,
-                              openUpward,
-                            });
-                          }
-                        }}
-                        className={cn(
-                          "w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 shadow-xs transition-transform hover:scale-110 active:scale-95 cursor-pointer",
-                          getStatusDotColor(task.status)
-                        )}
-                      >
-                        {task.status === 'Concluída' && (
-                          <Check size={8} strokeWidth={3} className="text-white shrink-0" />
-                        )}
-                      </button>
+                    {/* Abaixo do card: Tags de status, tipo, categoria e checklist */}
+                    <div className="flex items-center gap-1.5 min-w-0 overflow-hidden flex-wrap">
+                      {showField('status') && (
+                        <>
+                          <button
+                            type="button"
+                            title={`Status: ${task.status}. Clique para alterar`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (statusMenuState?.taskId === task.id) {
+                                setStatusMenuState(null);
+                              } else {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const openUpward = rect.bottom + 240 > (typeof window !== 'undefined' ? window.innerHeight : 800);
+                                setStatusMenuState({
+                                  taskId: task.id,
+                                  currentStatus: task.status,
+                                  x: rect.left,
+                                  y: openUpward ? rect.top - 8 : rect.bottom + 6,
+                                  openUpward,
+                                });
+                              }
+                            }}
+                            className={cn(
+                              "w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 shadow-xs transition-transform hover:scale-110 active:scale-95 cursor-pointer",
+                              getStatusDotColor(task.status)
+                            )}
+                          >
+                            {task.status === 'Concluída' && (
+                              <Check size={8} strokeWidth={3} className="text-white shrink-0" />
+                            )}
+                          </button>
 
-                      {isOverdue && (
-                        <span className={cn("px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 leading-none", getTaskStatusBadgeStyle('Atrasado'))}>
-                          Atrasado
+                          {isOverdue && (
+                            <span className={cn("px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 leading-none", getTaskStatusBadgeStyle('Atrasado'))}>
+                              Atrasado
+                            </span>
+                          )}
+
+                          <span className={cn("px-2 py-0.5 rounded-full text-[9px] uppercase font-bold shrink-0 leading-none", getTaskStatusBadgeStyle(task.status))}>
+                            {task.status}
+                          </span>
+                        </>
+                      )}
+
+                      {showField('tipo') && (
+                        <span
+                          className={cn(
+                            'px-2 py-0.5 rounded-full text-[9px] font-bold shrink-0 leading-none border',
+                            stageInfo.isPreProd
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                              : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                          )}
+                        >
+                          {stageInfo.label}
                         </span>
                       )}
 
-                      <span className={cn("px-2 py-0.5 rounded-full text-[9px] uppercase font-bold shrink-0 leading-none", getTaskStatusBadgeStyle(task.status))}>
-                        {task.status}
-                      </span>
-
-                      {catName && (
+                      {showField('categoria') && catName && (
                         <span
                           className="px-2 py-0.5 rounded-full text-[9px] font-semibold truncate max-w-[120px] border shrink-0 leading-none"
                           style={{
@@ -1753,7 +2069,7 @@ export default function TasksPage() {
                         </span>
                       )}
 
-                      {chk.total > 0 && (
+                      {showField('checklist') && chk.total > 0 && (
                         <span
                           className={cn(
                             "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 leading-none border",
@@ -1776,29 +2092,24 @@ export default function TasksPage() {
 
           {/* VISUALIZAÇÃO DESKTOP (TABELA) */}
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full table-fixed text-left text-xs whitespace-nowrap">
-              <colgroup>
-                <col className="w-[28%] min-w-[200px]" />
-                <col className="w-[16%] min-w-[120px]" />
-                <col className="w-[20%] min-w-[170px]" />
-                <col className="w-[14%] min-w-[110px]" />
-                <col className="w-[11%] min-w-[80px]" />
-                <col className="w-[11%] min-w-[85px]" />
-              </colgroup>
+            <table className="w-full text-left text-xs whitespace-nowrap">
               <thead className="bg-gray-50/90 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-800 text-[11px] font-semibold uppercase tracking-wider h-8">
                 <tr>
-                  <th className="py-2 px-3 align-middle">Tarefa</th>
-                  <th className="py-2 px-3 align-middle">Cliente</th>
-                  <th className="py-2 px-3 align-middle">Status</th>
-                  <th className="py-2 px-3 align-middle">Categorias</th>
-                  <th className="py-2 px-3 align-middle">Valor</th>
-                  <th className="py-2 px-3 align-middle">Entrega</th>
+                  <th className="py-2 px-3 align-middle min-w-[210px]">Tarefa</th>
+                  {showField('tipo') && <th className="py-2 px-3 align-middle">Tipo</th>}
+                  {showField('cliente') && <th className="py-2 px-3 align-middle">Cliente</th>}
+                  {showField('empresa') && <th className="py-2 px-3 align-middle">Empresa</th>}
+                  {showField('status') && <th className="py-2 px-3 align-middle">Status</th>}
+                  {showField('categoria') && <th className="py-2 px-3 align-middle">Categorias</th>}
+                  {showField('responsaveis') && <th className="py-2 px-3 align-middle">Responsáveis</th>}
+                  {showField('valor') && <th className="py-2 px-3 align-middle">Valor</th>}
+                  {showField('entrega') && <th className="py-2 px-3 align-middle">Entrega</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {filteredTasks.length === 0 ? (
                   <tr className="block md:table-row">
-                    <td colSpan={6} className="p-8 text-center text-gray-400 block md:table-cell">
+                    <td colSpan={10} className="p-8 text-center text-gray-400 block md:table-cell">
                       Nenhuma tarefa encontrada.
                     </td>
                   </tr>
@@ -1810,10 +2121,13 @@ export default function TasksPage() {
                     const catColor = task.category_color || catObj?.color || '#3b82f6';
                     const catName = task.category_name || catObj?.name;
                     const chk = getTaskChecklistStats(task);
+                    const stageInfo = getTaskStageInfo(task);
+                    const { personName, companyName } = getTaskClientAndCompany(task);
 
                     return (
                       <tr
                         key={task.id}
+                        style={!isDeletionPending && showField('categoria') && catName ? { borderLeft: `4px solid ${catColor}` } : undefined}
                         className={cn(
                           'transition-colors cursor-pointer h-10 max-h-10 border-b border-gray-100 dark:border-gray-800',
                           isDeletionPending
@@ -1826,34 +2140,36 @@ export default function TasksPage() {
                         <td className="py-1 px-3 align-middle h-10 max-h-10 overflow-hidden text-ellipsis whitespace-nowrap">
                           <div className="flex items-center gap-2 min-w-0 h-full">
                             {/* Bolinha interativa de status */}
-                            <button
-                              type="button"
-                              title={`Status: ${task.status}. Clique para alterar`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (statusMenuState?.taskId === task.id) {
-                                  setStatusMenuState(null);
-                                } else {
-                                  const rect = e.currentTarget.getBoundingClientRect();
-                                  const openUpward = rect.bottom + 240 > (typeof window !== 'undefined' ? window.innerHeight : 800);
-                                  setStatusMenuState({
-                                    taskId: task.id,
-                                    currentStatus: task.status,
-                                    x: rect.left,
-                                    y: openUpward ? rect.top - 8 : rect.bottom + 6,
-                                    openUpward,
-                                  });
-                                }
-                              }}
-                              className={cn(
-                                "w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-transform hover:scale-110 active:scale-95 shadow-2xs focus:outline-hidden cursor-pointer",
-                                getStatusDotColor(task.status)
-                              )}
-                            >
-                              {task.status === 'Concluída' && (
-                                <Check size={10} strokeWidth={3} className="text-white shrink-0" />
-                              )}
-                            </button>
+                            {showField('status') && (
+                              <button
+                                type="button"
+                                title={`Status: ${task.status}. Clique para alterar`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (statusMenuState?.taskId === task.id) {
+                                    setStatusMenuState(null);
+                                  } else {
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    const openUpward = rect.bottom + 240 > (typeof window !== 'undefined' ? window.innerHeight : 800);
+                                    setStatusMenuState({
+                                      taskId: task.id,
+                                      currentStatus: task.status,
+                                      x: rect.left,
+                                      y: openUpward ? rect.top - 8 : rect.bottom + 6,
+                                      openUpward,
+                                    });
+                                  }
+                                }}
+                                className={cn(
+                                  "w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-transform hover:scale-110 active:scale-95 shadow-2xs focus:outline-hidden cursor-pointer",
+                                  getStatusDotColor(task.status)
+                                )}
+                              >
+                                {task.status === 'Concluída' && (
+                                  <Check size={10} strokeWidth={3} className="text-white shrink-0" />
+                                )}
+                              </button>
+                            )}
 
                             {/* Título da tarefa */}
                             <span className="truncate font-medium text-gray-900 dark:text-gray-100 text-xs" title={task.name}>
@@ -1861,7 +2177,7 @@ export default function TasksPage() {
                             </span>
 
                             {/* Indicador de Checklist (ex: 2/5) */}
-                            {chk.total > 0 && (
+                            {showField('checklist') && chk.total > 0 && (
                               <span
                                 className={cn(
                                   "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 border",
@@ -1885,55 +2201,103 @@ export default function TasksPage() {
                           </div>
                         </td>
 
-                        {/* 2. Cliente */}
-                        <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 text-gray-600 dark:text-gray-300 text-xs overflow-hidden text-ellipsis whitespace-nowrap" title={task.client_name || ''}>
-                          <span className="truncate block">{task.client_name || '-'}</span>
-                        </td>
-
-                        {/* 3. Status */}
-                        <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5">
-                            {isOverdue && (
-                              <span className={cn(
-                                "inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 tracking-tight",
-                                getTaskStatusBadgeStyle('Atrasado')
-                              )}>
-                                Atrasado
-                              </span>
-                            )}
-                            <span className={cn("inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold", getTaskStatusBadgeStyle(task.status))}>
-                              {task.status}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* 4. Categorias */}
-                        <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 whitespace-nowrap overflow-hidden text-ellipsis" title={catName || ''}>
-                          {catName ? (
+                        {/* 2. Tipo (Produção / Pré-produção) */}
+                        {showField('tipo') && (
+                          <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 whitespace-nowrap">
                             <span
-                              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold shadow-2xs border truncate max-w-full"
-                              style={{
-                                backgroundColor: catColor,
-                                borderColor: catColor,
-                                color: getCategoryTextColor(catColor),
-                              }}
+                              className={cn(
+                                'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border',
+                                stageInfo.isPreProd
+                                  ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                                  : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                              )}
                             >
-                              <span className="truncate">{catName}</span>
+                              {stageInfo.label}
                             </span>
-                          ) : (
-                            <span className="text-gray-300 dark:text-gray-600 text-xs">-</span>
-                          )}
-                        </td>
+                          </td>
+                        )}
 
-                        {/* 5. Valor */}
-                        <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 font-medium text-gray-900 dark:text-gray-100 text-xs whitespace-nowrap">
-                          {task.value && task.value > 0 ? formatCurrency(task.value) : <span className="text-gray-300 dark:text-gray-600">-</span>}
-                        </td>
+                        {/* 3. Cliente */}
+                        {showField('cliente') && (
+                          <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 text-gray-600 dark:text-gray-300 text-xs overflow-hidden text-ellipsis whitespace-nowrap" title={personName || companyName || ''}>
+                            <span className="truncate block">{personName || companyName || '-'}</span>
+                          </td>
+                        )}
 
-                        {/* 6. Entrega */}
-                        <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 text-gray-600 dark:text-gray-300 text-xs font-medium whitespace-nowrap">
-                          {formatDate(task.delivery_date)}
-                        </td>
+                        {/* 4. Empresa */}
+                        {showField('empresa') && (
+                          <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 text-gray-600 dark:text-gray-300 text-xs overflow-hidden text-ellipsis whitespace-nowrap" title={companyName || personName || ''}>
+                            <span className="truncate block">{companyName || personName || '-'}</span>
+                          </td>
+                        )}
+
+                        {/* 5. Status */}
+                        {showField('status') && (
+                          <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              {isOverdue && (
+                                <span className={cn(
+                                  "inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 tracking-tight",
+                                  getTaskStatusBadgeStyle('Atrasado')
+                                )}>
+                                  Atrasado
+                                </span>
+                              )}
+                              <span className={cn("inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold", getTaskStatusBadgeStyle(task.status))}>
+                                {task.status}
+                              </span>
+                            </div>
+                          </td>
+                        )}
+
+                        {/* 6. Categorias */}
+                        {showField('categoria') && (
+                          <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 whitespace-nowrap overflow-hidden text-ellipsis" title={catName || ''}>
+                            {catName ? (
+                              <span
+                                className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold shadow-2xs border truncate max-w-full"
+                                style={{
+                                  backgroundColor: catColor,
+                                  borderColor: catColor,
+                                  color: getCategoryTextColor(catColor),
+                                }}
+                              >
+                                <span className="truncate">{catName}</span>
+                              </span>
+                            ) : (
+                              <span className="text-gray-300 dark:text-gray-600 text-xs">-</span>
+                            )}
+                          </td>
+                        )}
+
+                        {/* 7. Responsáveis */}
+                        {showField('responsaveis') && (
+                          <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 whitespace-nowrap">
+                            {task.assignees && task.assignees.length > 0 ? (
+                              <div className="flex items-center gap-1">
+                                <span className="truncate max-w-[140px] text-gray-600 dark:text-gray-300">
+                                  {task.assignees.map((a: any) => a.name).join(', ')}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-gray-300 dark:text-gray-600 text-xs">-</span>
+                            )}
+                          </td>
+                        )}
+
+                        {/* 8. Valor */}
+                        {showField('valor') && (
+                          <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 font-medium text-gray-900 dark:text-gray-100 text-xs whitespace-nowrap">
+                            {task.value && task.value > 0 ? formatCurrency(task.value) : <span className="text-gray-300 dark:text-gray-600">-</span>}
+                          </td>
+                        )}
+
+                        {/* 9. Entrega */}
+                        {showField('entrega') && (
+                          <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 text-gray-600 dark:text-gray-300 text-xs font-medium whitespace-nowrap">
+                            {formatDate(task.delivery_date)}
+                          </td>
+                        )}
                       </tr>
                     );
                   })
@@ -2083,6 +2447,16 @@ export default function TasksPage() {
                     const isDeletionPending = task.deletion_request_status === 'pending';
                     const isDraggingThis = draggedTaskId === task.id;
                     const chk = getTaskChecklistStats(task);
+                    const catObj = categories.find(
+                      (c) =>
+                        c.id === task.category_id ||
+                        (task.category_name && c.name && c.name.toLowerCase() === task.category_name.toLowerCase()) ||
+                        (task.category_id && c.name && c.name.toLowerCase() === task.category_id.toLowerCase())
+                    );
+                    const catColor = task.category_color || catObj?.color || '#3b82f6';
+                    const catName = task.category_name || catObj?.name || 'Geral';
+                    const stageInfo = getTaskStageInfo(task);
+                    const clientCompanyLabel = formatClientCompanyDisplay(task);
 
                     return (
                       <div
@@ -2117,6 +2491,7 @@ export default function TasksPage() {
                           }
                           openTaskDetail(task.id);
                         }}
+                        style={showField('categoria') ? { borderLeft: `4px solid ${catColor}` } : undefined}
                         className={cn(
                           'p-3.5 rounded-xl border shadow-xs hover:shadow-md transition-all cursor-grab active:cursor-grabbing select-none group',
                           isDraggingThis && 'opacity-40 scale-[0.98] border-dashed border-blue-400 shadow-none',
@@ -2125,19 +2500,39 @@ export default function TasksPage() {
                             : 'bg-white border-gray-200'
                         )}
                       >
-                        <div className="flex items-center justify-between gap-1 mb-1.5 flex-wrap">
-                          <span
-                            className="text-[10px] font-semibold px-2 py-0.5 rounded-md text-white"
-                            style={{ backgroundColor: task.category_color || '#3b82f6' }}
-                          >
-                            {task.category_name || 'Geral'}
-                          </span>
-                          <span className="text-[10px] text-gray-500 font-medium">
-                            {formatDate(task.delivery_date)}
-                          </span>
-                        </div>
+                        {(showField('categoria') || showField('tipo') || showField('entrega')) && (
+                          <div className="flex items-center justify-between gap-1 mb-1.5 flex-wrap">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {showField('categoria') && (
+                                <span
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md text-white"
+                                  style={{ backgroundColor: catColor }}
+                                >
+                                  {catName}
+                                </span>
+                              )}
+                              {showField('tipo') && (
+                                <span
+                                  className={cn(
+                                    'text-[10px] font-bold px-2 py-0.5 rounded-md border',
+                                    stageInfo.isPreProd
+                                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                                      : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800'
+                                  )}
+                                >
+                                  {stageInfo.label}
+                                </span>
+                              )}
+                            </div>
+                            {showField('entrega') && (
+                              <span className="text-[10px] text-gray-500 font-medium">
+                                {formatDate(task.delivery_date)}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
-                        {isTaskOverdue(task) && (
+                        {showField('status') && isTaskOverdue(task) && (
                           <div className="mb-1.5">
                             {(task.status === 'Concluída' || task.status === 'Aprovada') ? (
                               <span className="text-[10px] bg-amber-50 text-amber-900 border border-amber-300 font-bold px-1.5 py-0.5 rounded inline-block">
@@ -2155,13 +2550,34 @@ export default function TasksPage() {
                           {task.name}
                         </h4>
 
-                        <p className="text-[11px] text-gray-500 mt-1 truncate">
-                          {task.client_name}
-                        </p>
+                        {clientCompanyLabel && (
+                          <p className="text-[11px] text-gray-500 mt-1 truncate">
+                            {clientCompanyLabel}
+                          </p>
+                        )}
+
+                        {showField('valor') && task.value && task.value > 0 ? (
+                          <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300 mt-1">
+                            {formatCurrency(task.value)}
+                          </p>
+                        ) : null}
+
+                        {showField('responsaveis') && task.assignees && task.assignees.length > 0 && (
+                          <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+                            {task.assignees.map((a: any, i: number) => (
+                              <span
+                                key={i}
+                                className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-medium truncate max-w-[110px]"
+                              >
+                                {a.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
 
                         <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
                           <div className="flex items-center gap-2">
-                            {chk.total > 0 && (
+                            {showField('checklist') && chk.total > 0 && (
                               <span
                                 className={cn(
                                   "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border",
@@ -2432,6 +2848,10 @@ export default function TasksPage() {
                                 const isActualEnd = task.endDate <= weekEnd;
                                 const endDayFormatted = task.endDate.split('-').slice(1).reverse().join('/');
                                 const chk = getTaskChecklistStats(task);
+                                const stageInfo = getTaskStageInfo(task);
+                                const clientCompanyLabel = formatClientCompanyDisplay(task);
+                                const cardBgColor = showField('status') ? task.calColor : '#334155';
+                                const showCatLine = showField('categoria') && Boolean(task.catColor);
 
                                 return (
                                   <div
@@ -2442,16 +2862,16 @@ export default function TasksPage() {
                                     title={`Tarefa: ${task.name}${task.catName ? ` | Categoria: ${task.catName}` : ''}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''} (${formatDate(task.startDate)} até ${formatDate(task.endDate)})`}
                                   >
                                     <div
-                                      style={{ backgroundColor: task.calColor }}
+                                      style={{ backgroundColor: cardBgColor }}
                                       className={cn(
-                                        'relative overflow-hidden py-0.5 rounded text-left shadow-2xs text-white flex flex-col gap-0.5 min-w-0 max-w-[135px] sm:max-w-[195px] shrink-0 group-hover/span:brightness-110 transition-all',
-                                        task.catColor ? 'pl-2.5 sm:pl-3 pr-1.5' : 'px-1.5'
+                                        'relative overflow-hidden py-0.5 rounded text-left shadow-2xs text-white flex flex-col gap-0.5 min-w-0 max-w-[145px] sm:max-w-[205px] shrink-0 group-hover/span:brightness-110 transition-all',
+                                        showCatLine ? 'pl-2.5 sm:pl-3 pr-1.5' : 'px-1.5'
                                       )}
                                     >
-                                      {task.catColor && (
+                                      {showCatLine && (
                                         <span
                                           className="absolute inset-y-0 left-0 w-1.5 sm:w-2 border-r border-white/40"
-                                          style={{ backgroundColor: task.catColor }}
+                                          style={{ backgroundColor: task.catColor! }}
                                           title={task.catName ? `Categoria: ${task.catName}` : 'Cor da categoria'}
                                         />
                                       )}
@@ -2459,7 +2879,7 @@ export default function TasksPage() {
                                         <p className="font-bold text-[9px] sm:text-[11px] text-white leading-tight truncate">
                                           {task.name}
                                         </p>
-                                        {chk.total > 0 && (
+                                        {showField('checklist') && chk.total > 0 && (
                                           <span
                                             className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-black/25 text-white text-[8px] sm:text-[9px] font-bold shrink-0 leading-none"
                                             title={`Checklist: ${chk.completed} de ${chk.total} concluídos`}
@@ -2469,27 +2889,46 @@ export default function TasksPage() {
                                           </span>
                                         )}
                                       </div>
-                                      {task.client_name && (
+                                      {clientCompanyLabel && (
                                         <p className="text-[8px] sm:text-[10px] text-white/85 truncate leading-none">
-                                          {task.client_name}
+                                          {clientCompanyLabel}
                                         </p>
+                                      )}
+                                      {(showField('tipo') || (showField('categoria') && task.catName) || (showField('valor') && task.value && task.value > 0)) && (
+                                        <div className="flex items-center gap-1 flex-wrap">
+                                          {showField('tipo') && (
+                                            <span className="px-1 py-0.2 rounded bg-black/25 text-white text-[8px] font-bold leading-none shrink-0">
+                                              {stageInfo.isPreProd ? 'Pré-prod' : 'Produção'}
+                                            </span>
+                                          )}
+                                          {showField('categoria') && task.catName && (
+                                            <span className="px-1 py-0.2 rounded bg-black/20 text-white/95 text-[8px] font-semibold leading-none truncate max-w-[85px]">
+                                              {task.catName}
+                                            </span>
+                                          )}
+                                          {showField('valor') && task.value && task.value > 0 ? (
+                                            <span className="text-[8px] font-bold text-white/90 leading-none shrink-0">
+                                              {formatCurrency(task.value)}
+                                            </span>
+                                          ) : null}
+                                        </div>
                                       )}
                                     </div>
                                     <div className="flex-1 flex items-center min-w-[12px]">
                                       <div
-                                        style={{ backgroundColor: task.calColor }}
+                                        style={{ backgroundColor: cardBgColor }}
                                         className="h-1 sm:h-1.5 flex-1 rounded-r-full opacity-90 group-hover/span:opacity-100 transition-opacity"
                                       />
                                       {isActualEnd ? (
                                         <div
-                                          style={{ backgroundColor: task.calColor }}
+                                          style={{ backgroundColor: cardBgColor }}
                                           className="px-1.5 py-0.2 rounded-full text-[8px] sm:text-[9px] font-bold text-white shadow-2xs shrink-0 -ml-1 flex items-center gap-1"
                                         >
                                           <span className="w-1.5 h-1.5 rounded-full bg-white inline-block" />
                                           <span>até {endDayFormatted}</span>
                                         </div>
                                       ) : (
-                                        <span style={{ color: task.calColor }} className="text-[10px] font-extrabold leading-none ml-0.5">
+                                        <span style={{ color: cardBgColor }} className="text-[10px] font-extrabold leading-none ml-0.5">
                                           →
                                         </span>
                                       )}
@@ -2514,21 +2953,26 @@ export default function TasksPage() {
                                 >
                                   {dayTasks.map((task) => {
                                     const chk = getTaskChecklistStats(task);
+                                    const stageInfo = getTaskStageInfo(task);
+                                    const clientCompanyLabel = formatClientCompanyDisplay(task);
+                                    const cardBgColor = showField('status') ? task.calColor : '#334155';
+                                    const showCatLine = showField('categoria') && Boolean(task.catColor);
+
                                     return (
                                       <div
                                         key={task.id}
                                         onClick={() => openTaskDetail(task.id)}
-                                        style={{ backgroundColor: task.calColor }}
+                                        style={{ backgroundColor: cardBgColor }}
                                         className={cn(
                                           'relative overflow-hidden py-0.5 sm:py-1 rounded text-left cursor-pointer transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0 hover:brightness-110',
-                                          task.catColor ? 'pl-2.5 sm:pl-3 pr-1 sm:pr-2' : 'px-1 sm:px-2'
+                                          showCatLine ? 'pl-2.5 sm:pl-3 pr-1 sm:pr-2' : 'px-1 sm:px-2'
                                         )}
                                         title={`Tarefa: ${task.name}${task.catName ? ` | Categoria: ${task.catName}` : ''}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''}${task.client_name ? ` (${task.client_name})` : ''}`}
                                       >
-                                        {task.catColor && (
+                                        {showCatLine && (
                                           <span
                                             className="absolute inset-y-0 left-0 w-1.5 sm:w-2 border-r border-white/40"
-                                            style={{ backgroundColor: task.catColor }}
+                                            style={{ backgroundColor: task.catColor! }}
                                             title={task.catName ? `Categoria: ${task.catName}` : 'Cor da categoria'}
                                           />
                                         )}
@@ -2536,7 +2980,7 @@ export default function TasksPage() {
                                           <p className="font-bold text-[9px] sm:text-[11px] text-white leading-tight truncate">
                                             {task.name}
                                           </p>
-                                          {chk.total > 0 && (
+                                          {showField('checklist') && chk.total > 0 && (
                                             <span
                                               className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-black/25 text-white text-[8px] sm:text-[9px] font-bold shrink-0 leading-none"
                                               title={`Checklist: ${chk.completed} de ${chk.total} concluídos`}
@@ -2546,10 +2990,29 @@ export default function TasksPage() {
                                             </span>
                                           )}
                                         </div>
-                                        {task.client_name && (
+                                        {clientCompanyLabel && (
                                           <p className="text-[8px] sm:text-[10px] text-white/80 truncate leading-none">
-                                            {task.client_name}
+                                            {clientCompanyLabel}
                                           </p>
+                                        )}
+                                        {(showField('tipo') || (showField('categoria') && task.catName) || (showField('valor') && task.value && task.value > 0)) && (
+                                          <div className="flex items-center gap-1 flex-wrap">
+                                            {showField('tipo') && (
+                                              <span className="px-1 py-0.2 rounded bg-black/25 text-white text-[8px] font-bold leading-none shrink-0">
+                                                {stageInfo.isPreProd ? 'Pré-prod' : 'Produção'}
+                                              </span>
+                                            )}
+                                            {showField('categoria') && task.catName && (
+                                              <span className="px-1 py-0.2 rounded bg-black/20 text-white/95 text-[8px] font-semibold leading-none truncate max-w-[85px]">
+                                                {task.catName}
+                                              </span>
+                                            )}
+                                            {showField('valor') && task.value && task.value > 0 ? (
+                                              <span className="text-[8px] font-bold text-white/90 leading-none shrink-0">
+                                                {formatCurrency(task.value)}
+                                              </span>
+                                            ) : null}
+                                          </div>
                                         )}
                                       </div>
                                     );
