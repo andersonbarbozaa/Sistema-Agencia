@@ -701,12 +701,12 @@ export default function TasksPage() {
     try {
       setLoading(true);
       const [userRes, tasksRes, clientsRes, catRes, usersRes, calRes] = await Promise.all([
-        fetch('/api/auth/me'),
-        fetch('/api/tasks'),
-        fetch('/api/clients'),
-        fetch('/api/categories?type=tasks'),
-        fetch('/api/users'),
-        fetch('/api/custom-calendars'),
+        fetch('/api/auth/me', { cache: 'no-store' }),
+        fetch('/api/tasks?limit=1000', { cache: 'no-store' }),
+        fetch('/api/clients', { cache: 'no-store' }),
+        fetch('/api/categories?type=tasks', { cache: 'no-store' }),
+        fetch('/api/users', { cache: 'no-store' }),
+        fetch('/api/custom-calendars', { cache: 'no-store' }),
       ]);
 
       if (userRes.ok) {
@@ -1076,7 +1076,7 @@ export default function TasksPage() {
           checklist: [],
         });
         // Reload tasks
-        const tRes = await fetch('/api/tasks', { credentials: 'same-origin' });
+        const tRes = await fetch('/api/tasks?limit=1000', { credentials: 'same-origin', cache: 'no-store' });
         if (tRes.ok) {
           const t = await tRes.json();
           setTasks(t.tasks || t.data || []);
