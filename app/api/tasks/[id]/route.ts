@@ -41,22 +41,40 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
 
     const db = getDb();
-    try {
-      await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run();
-    } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN trade_name TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE clients ADD COLUMN corporate_name TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE tasks ADD COLUMN start_date TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE tasks ADD COLUMN visibility TEXT DEFAULT "group"').run(); } catch {}
+    try { await db.prepare('ALTER TABLE tasks ADD COLUMN calendar_id TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE tasks ADD COLUMN checklist TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN title TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN created_by TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT').run(); } catch {}
+
     const { id } = await params;
     const cleanId = id.toString().replace(/^task-/, '');
 
     const taskRow = await db
       .prepare(`
         SELECT t.*, COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_name,
-               COALESCE(tc.name, t.category_id) as category_name, tc.color as category_color,
+               p.client_id as project_client_id,
+               COALESCE(
+                 tc.name,
+                 (SELECT tc2.name FROM task_categories tc2 WHERE lower(tc2.name) = lower(t.category_id) LIMIT 1),
+                 t.category_id
+               ) as category_name,
+               COALESCE(
+                 tc.color,
+                 (SELECT tc2.color FROM task_categories tc2 WHERE lower(tc2.name) = lower(t.category_id) LIMIT 1)
+               ) as category_color,
                u.name as created_by_name,
                (SELECT status FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_status,
                (SELECT id FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_id
         FROM tasks t
         LEFT JOIN clients c ON t.client_id = c.id
-        LEFT JOIN task_categories tc ON (t.category_id = tc.id OR lower(t.category_id) = lower(tc.name))
+        LEFT JOIN projects p ON t.project_id = p.id
+        LEFT JOIN task_categories tc ON t.category_id = tc.id
         LEFT JOIN users u ON t.created_by = u.id
         WHERE t.id = ? OR t.id = ? OR t.id = ?
       `)
@@ -79,16 +97,18 @@ export async function GET(request: Request, { params }: RouteParams) {
     };
 
     // Private task visibility check
-    if (!isAdmin(user) && task.visibility === 'private' && task.created_by !== user.id) {
+    if (!isAdmin(user) && (task.visibility === 'private' || task.visibility === 'privado') && task.created_by !== user.id) {
       return NextResponse.json({ error: 'Sem permissão' }, { status: 403 });
     }
 
     // CLIENTE visibility check
     if (user.role === 'CLIENTE') {
-      const isOwner = user.client_id ? task.client_id === user.client_id : false;
+      const isOwner = user.client_id
+        ? (task.client_id === user.client_id || task.project_client_id === user.client_id)
+        : false;
       if (!isOwner) {
         const clientMatch = await db.prepare("SELECT id FROM clients WHERE lower(email) = lower(?)").bind(user.email).first<any>();
-        if (!clientMatch || task.client_id !== clientMatch.id) {
+        if (!clientMatch || (task.client_id !== clientMatch.id && task.project_client_id !== clientMatch.id)) {
           return NextResponse.json({ error: 'Sem permissão' }, { status: 403 });
         }
       }

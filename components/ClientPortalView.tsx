@@ -25,16 +25,22 @@ import {
   Film,
   FileText,
   Sparkles,
+  ChevronLeft,
   ChevronRight,
   ArrowRight,
   Loader2,
   Building,
   ArrowLeftRight,
   User as UserIcon,
+  Maximize2,
+  Check,
 } from 'lucide-react';
 import { formatDate, cn, stripHtmlTags } from '@/lib/utils';
 import { useSessionState } from '@/lib/useSessionState';
+import { detectMediaType, getGoogleDriveFileId, getEmbedInfo } from '@/lib/media';
+import { TaskMediaLink } from '@/types';
 import ModalPortal from '@/components/ModalPortal';
+import MediaViewer from '@/components/MediaViewer';
 
 interface ClientPortalViewProps {
   initialTasks?: any[];
@@ -68,20 +74,342 @@ function InstagramIcon({ size = 15, className = '' }: { size?: number; className
   );
 }
 
+function ClientTaskImagePreviewCard({
+  media,
+  onExpand,
+}: {
+  media: TaskMediaLink;
+  onExpand: () => void;
+}) {
+  const gDriveId = getGoogleDriveFileId(media.url);
+  const [imgAttempt, setImgAttempt] = useState(0);
+
+  useEffect(() => {
+    setImgAttempt(0);
+  }, [media.url]);
+
+  const candidateUrls = gDriveId
+    ? [
+        `https://lh3.googleusercontent.com/d/${gDriveId}`,
+        `https://drive.google.com/thumbnail?id=${gDriveId}&sz=w2500`,
+        `https://drive.google.com/uc?export=view&id=${gDriveId}`,
+      ]
+    : [media.url];
+
+  const currentImgUrl = candidateUrls[imgAttempt];
+  const useIframeFallback = gDriveId && imgAttempt >= candidateUrls.length;
+
+  return (
+    <div className="bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-xl overflow-hidden flex flex-col transition-all">
+      <div className="px-4 py-3 bg-gray-50/90 dark:bg-gray-800/90 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="p-1.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 rounded-lg shrink-0">
+            <ImageIcon size={15} />
+          </span>
+          <span className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">
+            {media.title || media.description || 'Imagem da Tarefa'}
+          </span>
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 shrink-0">
+            Imagem
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <a
+            href={media.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-1.5 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+            title="Abrir link original (nova aba)"
+          >
+            <ExternalLink size={14} />
+          </a>
+          <button
+            type="button"
+            onClick={onExpand}
+            className="p-1.5 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+            title="Expandir em tela cheia"
+          >
+            <Maximize2 size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        className="relative w-full aspect-[4/5] min-h-[420px] sm:min-h-[500px] lg:min-h-[580px] bg-gray-950 overflow-hidden group flex items-center justify-center cursor-pointer"
+        style={{ aspectRatio: '4/5' }}
+        onClick={onExpand}
+      >
+        {useIframeFallback ? (
+          <div className="w-full h-full relative" onClick={(e) => e.stopPropagation()}>
+            <iframe
+              src={`https://drive.google.com/file/d/${gDriveId}/preview`}
+              className="w-full h-full min-h-[420px] sm:min-h-[500px] lg:min-h-[580px] border-0 bg-black"
+              title={media.title || 'Imagem Google Drive'}
+              allow="autoplay; encrypted-media; fullscreen"
+              allowFullScreen
+            />
+          </div>
+        ) : (
+          <>
+            <img
+              src={currentImgUrl}
+              alt={media.title || 'Imagem da Tarefa'}
+              referrerPolicy="no-referrer"
+              crossOrigin="anonymous"
+              onError={() => {
+                if (imgAttempt < candidateUrls.length - 1) {
+                  setImgAttempt((prev) => prev + 1);
+                } else {
+                  setImgAttempt(candidateUrls.length);
+                }
+              }}
+              className="w-full h-full object-contain select-none"
+              loading="eager"
+              decoding="sync"
+              draggable={false}
+            />
+            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+              <span className="px-4 py-2 bg-black/85 backdrop-blur-md text-white text-xs font-semibold rounded-xl flex items-center gap-2 shadow-2xl border border-white/15">
+                <Maximize2 size={15} /> Clique para ampliar
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ClientTaskVideoPreviewCard({
+  media,
+  onExpand,
+  taskName,
+}: {
+  media: TaskMediaLink;
+  onExpand: (isVert: boolean) => void;
+  taskName?: string;
+}) {
+  const { embedUrl, isIframe, canEmbed } = getEmbedInfo(media.url, 'video');
+  const cleanUrl = (media.url || '').toLowerCase();
+  const titleClean = (media.title || '').toLowerCase();
+  const descClean = (media.description || '').toLowerCase();
+  const taskNameClean = (taskName || '').toLowerCase();
+
+  const isInitiallyVertical =
+    cleanUrl.includes('tiktok.com') ||
+    cleanUrl.includes('/shorts/') ||
+    cleanUrl.includes('/reel/') ||
+    cleanUrl.includes('reels') ||
+    cleanUrl.includes('story') ||
+    cleanUrl.includes('stories') ||
+    cleanUrl.includes('9x16') ||
+    cleanUrl.includes('9:16') ||
+    cleanUrl.includes('vertical') ||
+    cleanUrl.includes('portrait') ||
+    titleClean.includes('vertical') ||
+    titleClean.includes('reels') ||
+    titleClean.includes('shorts') ||
+    titleClean.includes('tiktok') ||
+    titleClean.includes('story') ||
+    descClean.includes('vertical') ||
+    descClean.includes('reels') ||
+    taskNameClean.includes('vertical') ||
+    taskNameClean.includes('reels') ||
+    taskNameClean.includes('shorts') ||
+    taskNameClean.includes('tiktok');
+
+  const [isVertical, setIsVertical] = useState(isInitiallyVertical);
+  const [naturalAspect, setNaturalAspect] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsVertical(isInitiallyVertical);
+  }, [media.url, media.title, isInitiallyVertical]);
+
+  const handleVideoLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const video = e.currentTarget;
+    if (video.videoWidth && video.videoHeight) {
+      const isVert = video.videoHeight > video.videoWidth;
+      setIsVertical(isVert);
+      setNaturalAspect(`${video.videoWidth} / ${video.videoHeight}`);
+    }
+  };
+
+  return (
+    <div className="bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-xl overflow-hidden flex flex-col transition-all">
+      <div className="px-4 py-3 bg-gray-50/90 dark:bg-gray-800/90 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="p-1.5 bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 rounded-lg shrink-0">
+            <Film size={15} />
+          </span>
+          <span className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">
+            {media.title || media.description || 'Vídeo da Tarefa'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <a
+            href={media.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-1.5 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+            title="Abrir link original"
+          >
+            <ExternalLink size={14} />
+          </a>
+          <button
+            type="button"
+            onClick={() => onExpand(isVertical)}
+            className="p-1.5 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+            title="Expandir em tela cheia"
+          >
+            <Maximize2 size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div className="p-2 sm:p-4 bg-gray-950 flex items-center justify-center">
+        <div
+          className={cn(
+            'relative rounded-xl overflow-hidden bg-black flex items-center justify-center shadow-2xl transition-all mx-auto',
+            isVertical
+              ? 'w-full max-w-[280px] sm:max-w-[340px] aspect-[9/16] max-h-[68vh]'
+              : 'w-full max-w-full aspect-video max-h-[68vh]'
+          )}
+          style={naturalAspect ? { aspectRatio: naturalAspect } : { aspectRatio: isVertical ? '9/16' : '16/9' }}
+        >
+          {canEmbed && embedUrl ? (
+            isIframe ? (
+              <iframe
+                key={embedUrl}
+                src={embedUrl}
+                title={media.title || 'Vídeo da Tarefa'}
+                className="w-full h-full border-0 bg-black"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allowFullScreen
+              />
+            ) : (
+              <video
+                key={embedUrl}
+                controls
+                playsInline
+                preload="auto"
+                onLoadedMetadata={handleVideoLoadedMetadata}
+                onLoadedData={handleVideoLoadedMetadata}
+                onCanPlay={handleVideoLoadedMetadata}
+                className="w-full h-full object-contain bg-black cursor-pointer"
+              >
+                <source src={embedUrl} type="video/mp4" />
+                <source src={embedUrl} type="video/webm" />
+                <source src={embedUrl} type="video/quicktime" />
+                <source src={embedUrl} />
+                Seu navegador não suporta este vídeo.
+              </video>
+            )
+          ) : (
+            <div className="p-8 text-center text-xs text-gray-400">
+              <p className="mb-3 text-sm">Player incorporado não disponível.</p>
+              <a
+                href={media.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-500 transition-colors shadow-md"
+              >
+                <ExternalLink size={14} /> Abrir vídeo no navegador
+              </a>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ClientTaskDocumentPreviewCard({ media }: { media: TaskMediaLink }) {
+  const gDriveId = getGoogleDriveFileId(media.url);
+  const cleanUrl = (media.url || '').toLowerCase();
+  const isGoogleDoc = cleanUrl.includes('docs.google.com/');
+  const isPdf = /\.pdf(\?.*)?$/i.test(cleanUrl);
+  const iframeSrc = gDriveId
+    ? `https://drive.google.com/file/d/${gDriveId}/preview`
+    : isGoogleDoc || isPdf
+    ? media.url
+    : null;
+
+  return (
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-xl overflow-hidden flex flex-col transition-all">
+      <div className="px-4 py-3 bg-gray-50/90 dark:bg-gray-800/90 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="p-1.5 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 rounded-lg shrink-0">
+            <FileText size={15} />
+          </span>
+          <span className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">
+            {media.title || media.description || 'Documento / Link da Tarefa'}
+          </span>
+        </div>
+        <a
+          href={media.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="px-2.5 py-1 text-[11px] font-bold bg-blue-600 hover:bg-blue-500 text-white rounded-lg flex items-center gap-1 transition-colors shrink-0"
+        >
+          <span>Abrir</span>
+          <ExternalLink size={12} />
+        </a>
+      </div>
+
+      {iframeSrc ? (
+        <iframe
+          src={iframeSrc}
+          title={media.title || 'Documento da Tarefa'}
+          className="w-full min-h-[480px] lg:min-h-[580px] border-0 bg-gray-50 dark:bg-gray-950"
+          allowFullScreen
+        />
+      ) : (
+        <div className="p-10 text-center flex flex-col items-center justify-center min-h-[300px] gap-3 bg-gray-50 dark:bg-gray-900">
+          <div className="w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+            <FileText size={28} />
+          </div>
+          <p className="text-sm font-bold text-gray-900 dark:text-gray-100">
+            {media.title || media.description || 'Material Anexado'}
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 max-w-xs break-all">
+            {media.url}
+          </p>
+          <a
+            href={media.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
+          >
+            <ExternalLink size={14} />
+            <span>Abrir Material em Nova Aba</span>
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ClientPortalView({ initialTasks = [], user, counts, mode = 'tasks' }: ClientPortalViewProps) {
   const [tasks, setTasks] = useState<any[]>(initialTasks);
   const [viewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'feed'>('agencia_client_view_mode', 'list');
-  const [statusFilter, setStatusFilter] = useSessionState<string>('agencia_client_status_filter', 'todos');
-  const [periodFilter, setPeriodFilter] = useSessionState<'todos' | 'semana' | 'mes'>('agencia_client_period_filter', 'todos');
-  const [monthFilter, setMonthFilter] = useSessionState<string>('agencia_client_month_filter', 'todos');
-  const [yearFilter, setYearFilter] = useSessionState<string>('agencia_client_year_filter', 'todos');
-  const [searchQuery, setSearchQuery] = useSessionState<string>('agencia_client_search_query', '');
+  const [statusFilter, setStatusFilter] = useState<string>('todos');
+  const [periodFilter, setPeriodFilter] = useState<'todos' | 'semana' | 'mes'>('todos');
+  const [monthFilter, setMonthFilter] = useState<string>('todos');
+  const [yearFilter, setYearFilter] = useState<string>('todos');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [calendarDateISO, setCalendarDateISO] = useSessionState<string>('agencia_client_calendar_month', new Date().toISOString());
   const calendarDate = new Date(calendarDateISO);
   const setCalendarDate = (d: Date) => setCalendarDateISO(d.toISOString());
   const [selectedCalendarDay, setSelectedCalendarDay] = useSessionState<string | null>('agencia_client_calendar_day', null);
 
-  // Read initial filter from URL params or sessionStorage (e.g. /tasks?status=para_aprovacao or ?id=xxx)
+  useEffect(() => {
+    if (initialTasks && initialTasks.length > 0 && tasks.length === 0) {
+      setTasks(initialTasks);
+    }
+  }, [initialTasks]);
+
+  // Read initial filter from URL params (e.g. /tasks?status=para_aprovacao or ?id=xxx)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
@@ -89,9 +417,11 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       if (st) {
         if (st === 'aprovacao' || st === 'para_aprovacao') setStatusFilter('para_aprovacao');
         else if (st === 'pre_producao' || st === 'pré-produção') setStatusFilter('pre_producao');
-        else if (st === 'abertas' || st === 'pendentes') setStatusFilter('pendentes');
+        else if (st === 'abertas' || st === 'pendentes') setStatusFilter('abertas');
         else if (st === 'em_producao') setStatusFilter('em_producao');
         else if (st === 'concluidas' || st === 'aprovadas') setStatusFilter('concluidas');
+      } else {
+        setStatusFilter('todos');
       }
       const tid = sp.get('id') || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('agencia_client_open_task_id') : null);
       if (tid) {
@@ -100,11 +430,14 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
     }
   }, []);
 
-  // Selected task detail modal
+  // Selected task detail modal & Lateral Media Preview state
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const selectedTaskIdRef = useRef<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<any | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
+  const [mediaViewerState, setMediaViewerState] = useState<{ list: TaskMediaLink[]; index: number; isVertical?: boolean } | null>(null);
+  const previewSectionRef = useRef<HTMLDivElement>(null);
 
   const closeTask = () => {
     selectedTaskIdRef.current = null;
@@ -153,7 +486,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
   // Fetch / refresh all client tasks
   const refreshTasks = async () => {
     try {
-      const res = await fetch('/api/tasks');
+      const res = await fetch('/api/tasks?limit=1000', { cache: 'no-store' });
       if (res.ok) {
         const d = await res.json();
         setTasks(d.tasks || d.data || []);
@@ -222,11 +555,27 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
     // Otimização: se já existe nas tarefas locais, preenche imediatamente para abertura instantânea
     const cached = tasks.find(t => t.id === cleanId || t.id === id);
     if (cached) {
+      let cachedMedia = cached.media_links || cached.media || [];
+      if (cachedMedia.length === 0 && cached.cover_image_url) {
+        cachedMedia = [
+          {
+            id: `cover_${cleanId}`,
+            task_id: cleanId,
+            url: cached.cover_image_url,
+            media_type: cached.cover_media_type || detectMediaType(cached.cover_image_url),
+            title: 'Mídia da Tarefa',
+          },
+        ];
+      }
+      setSelectedMediaId(cachedMedia[0]?.id || null);
       setTaskDetail({
         ...cached,
-        media_links: cached.media_links || cached.media || [],
+        media: cachedMedia,
+        media_links: cachedMedia,
         comments: cached.comments || [],
       });
+    } else {
+      setSelectedMediaId(null);
     }
 
     setLoadingDetail(true);
@@ -237,7 +586,17 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       if (res.ok) {
         const data = await res.json();
         if (selectedTaskIdRef.current !== cleanId) return;
-        setTaskDetail(data.task || data.data);
+        const detailObj = data.task || data.data;
+        const normalizedMedia = detailObj?.media || detailObj?.media_links || [];
+        setSelectedMediaId((prevId) => {
+          if (prevId && normalizedMedia.some((m: any) => m.id === prevId)) return prevId;
+          return normalizedMedia[0]?.id || null;
+        });
+        setTaskDetail({
+          ...detailObj,
+          media: normalizedMedia,
+          media_links: normalizedMedia,
+        });
       } else {
         if (!cached) {
           showToast('Não foi possível carregar os detalhes da tarefa.', 'error');
@@ -412,12 +771,13 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       if (statusFilter !== 'todos') {
         const s = (task.status || '').toLowerCase();
         const isPreProd = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
-        if (statusFilter === 'pendentes' && !s.includes('não iniciada') && !s.includes('pendente')) return false;
+        if (statusFilter === 'abertas' && (s.includes('conclu') || s.includes('finaliz') || s.includes('aprovad'))) return false;
+        if (statusFilter === 'pendentes' && !s.includes('não') && !s.includes('nao') && !s.includes('pendente')) return false;
         if (statusFilter === 'pre_producao' && !isPreProd) return false;
         if (statusFilter === 'em_producao' && (!s.includes('produ') || isPreProd)) return false;
         if (statusFilter === 'para_aprovacao' && !isPreProd && (!s.includes('aprova') || s.includes('aprovad') || s.includes('conclu') || s.includes('altera'))) return false;
-        if (statusFilter === 'em_alteracao' && !s.includes('altera')) return false;
-        if (statusFilter === 'concluidas' && !s.includes('conclu') && !s.includes('aprovad')) return false;
+        if (statusFilter === 'em_alteracao' && !s.includes('altera') && !s.includes('revis')) return false;
+        if (statusFilter === 'concluidas' && !s.includes('conclu') && !s.includes('finaliz') && !s.includes('aprovad')) return false;
       }
 
       // 3. Month & Year Filter (based on delivery_date or created_at)
@@ -438,7 +798,67 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
 
       return true;
     });
-  }, [tasks, searchQuery, statusFilter, monthFilter, yearFilter]);
+  }, [tasks, searchQuery, statusFilter, periodFilter, monthFilter, yearFilter]);
+
+  const getCategoryTextColor = (hexColor?: string) => {
+    if (!hexColor || !hexColor.startsWith('#')) return '#ffffff';
+    try {
+      let hex = hexColor.replace('#', '');
+      if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+      const r = parseInt(hex.substring(0, 2), 16) || 0;
+      const g = parseInt(hex.substring(2, 4), 16) || 0;
+      const b = parseInt(hex.substring(4, 6), 16) || 0;
+      const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+      return yiq >= 165 ? '#1e293b' : '#ffffff';
+    } catch {
+      return '#ffffff';
+    }
+  };
+
+  const getAdminStyleStatusBadge = (status?: string) => {
+    const s = (status || '').toLowerCase();
+    if (s.includes('conclu') || s.includes('finaliz')) {
+      return 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 font-semibold';
+    }
+    if (s.includes('aprovad')) {
+      return 'bg-blue-100 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800 font-semibold';
+    }
+    if (s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ')) {
+      return 'bg-indigo-100 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800 font-semibold';
+    }
+    if (s.includes('aprova')) {
+      return 'bg-purple-100 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-800 font-semibold';
+    }
+    if (s.includes('altera') || s.includes('revis')) {
+      return 'bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 font-semibold';
+    }
+    if (s.includes('produ') || s.includes('andamento')) {
+      return 'bg-yellow-100 dark:bg-yellow-950/40 text-yellow-800 dark:text-yellow-300 border border-yellow-300 dark:border-yellow-800 font-semibold';
+    }
+    return 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold';
+  };
+
+  const getAdminStyleStatusDot = (status?: string) => {
+    const s = (status || '').toLowerCase();
+    if (s.includes('conclu') || s.includes('finaliz')) return 'bg-emerald-500 text-white';
+    if (s.includes('aprovad')) return 'bg-blue-500 text-white';
+    if (s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ')) return 'bg-indigo-500 text-white';
+    if (s.includes('aprova')) return 'bg-purple-500 text-white';
+    if (s.includes('altera') || s.includes('revis')) return 'bg-amber-500 text-white';
+    if (s.includes('produ') || s.includes('andamento')) return 'bg-yellow-500 text-white';
+    return 'bg-slate-400 text-white';
+  };
+
+  const getClientKanbanColumnId = (status?: string) => {
+    const s = (status || '').trim().toLowerCase();
+    if (s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ')) return 'pre_producao';
+    if (s.includes('conclu') || s.includes('finaliz')) return 'concluida';
+    if (s === 'aprovada' || s === 'aprovado' || s.includes('aprovad')) return 'aprovada';
+    if (s.includes('aprova')) return 'em_aprovacao';
+    if (s.includes('altera') || s.includes('revis')) return 'em_alteracao';
+    if (s.includes('produ') || s.includes('andamento')) return 'em_producao';
+    return 'nao_iniciada';
+  };
 
   // Dynamic status badges
   const getStatusBadge = (status: string) => {
@@ -1031,6 +1451,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
               className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="todos">Todos os status</option>
+              <option value="abertas">Tarefas Abertas (Em andamento)</option>
               <option value="pre_producao">Pré-produção (Para Aprovar)</option>
               <option value="para_aprovacao">Aguardando Aprovação</option>
               <option value="em_producao">Em Produção</option>
@@ -1100,319 +1521,360 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
 
       {/* Main Content: Lista or Cards View */}
       {filteredTasks.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center shadow-sm">
-          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-4">
+        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-12 text-center shadow-sm">
+          <div className="w-16 h-16 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto mb-4">
             <FileCheck2 size={32} />
           </div>
-          <h3 className="text-base font-bold text-gray-900">Nenhuma tarefa encontrada</h3>
-          <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
+          <h3 className="text-base font-bold text-gray-900 dark:text-gray-100">Nenhuma tarefa encontrada</h3>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-sm mx-auto">
             Não foram encontradas demandas com os filtros selecionados. Tente ajustar o status, mês ou ano.
           </p>
         </div>
       ) : viewMode === 'list' ? (
         /* ======================================================== */
-        /* VISUALIZAÇÃO EM LISTA (Padrão)                           */
+        /* VISUALIZAÇÃO EM LISTA (Mesmo padrão visual do Admin)     */
         /* ======================================================== */
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="divide-y divide-gray-100">
+        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
+          {/* VISUALIZAÇÃO MOBILE */}
+          <div className="block md:hidden divide-y divide-gray-100 dark:divide-gray-800">
             {filteredTasks.map((task) => {
-              const badge = getStatusBadge(task.status);
-              const coverUrl = getTaskCoverUrl(task);
               const s = (task.status || '').toLowerCase();
               const isPreProd = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
-              const isAwaitingApproval = isPreProd || (s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera'));
-              const plainDescription = stripHtmlTags(task.description);
+              const isDone = s.includes('conclu') || s.includes('finaliz') || s.includes('aprovad');
+              const isAwaitingApproval = isPreProd || (s.includes('aprova') && !isDone && !s.includes('altera'));
+              const isOverdue = !isDone && Boolean(task.delivery_date && task.delivery_date.split('T')[0] < todayStr);
+              const catColor = task.category_color || '#3b82f6';
+              const catName = task.category_name;
 
               return (
                 <div
                   key={task.id}
                   onClick={() => openTask(task.id)}
-                  className={cn(
-                    'p-4 sm:p-5 hover:bg-gray-50/80 transition-all cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4 group',
-                    isAwaitingApproval ? 'bg-amber-50/25 border-l-4 border-amber-500' : ''
-                  )}
+                  style={catName ? { borderLeft: `4px solid ${catColor}` } : undefined}
+                  className="p-3 flex flex-col justify-between min-h-[84px] gap-1.5 transition-colors cursor-pointer bg-white dark:bg-gray-800 hover:bg-gray-50/80 dark:hover:bg-gray-750"
                 >
-                  <div className="flex items-start gap-4 min-w-0">
-                    {/* Thumbnail preview */}
-                    <div className="w-14 h-14 rounded-xl bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
-                      {coverUrl ? (
-                        <img src={coverUrl} alt={task.name} className="w-full h-full object-cover" />
-                      ) : (
-                        <div
-                          className="w-full h-full flex items-center justify-center text-white font-bold text-base"
-                          style={{ backgroundColor: task.category_color || '#3b82f6' }}
-                        >
-                          {(task.name || 'T').charAt(0).toUpperCase()}
-                        </div>
-                      )}
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400 min-w-0 leading-none">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-semibold text-gray-700 dark:text-gray-300 shrink-0">
+                        {formatDate(task.delivery_date)}
+                      </span>
+                      <span className="shrink-0">•</span>
+                      <span className="font-medium text-gray-600 dark:text-gray-300 truncate">
+                        {task.client_name || user?.client_name || 'Empresa'}
+                      </span>
                     </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: task.category_color || '#3b82f6' }}
-                        />
-                        <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                          {task.category_name || 'Geral'}
-                        </span>
-                        {task.media_links_count ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full font-semibold">
-                            <Paperclip size={11} /> {task.media_links_count} {task.media_links_count === 1 ? 'mídia' : 'mídias'}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <h4 className="font-bold text-sm sm:text-base text-gray-900 group-hover:text-blue-600 transition-colors line-clamp-2 leading-snug">
-                        {task.name}
-                      </h4>
-
-                      {plainDescription && (
-                        <p className="text-xs text-gray-500 line-clamp-1 mt-1">
-                          {plainDescription}
-                        </p>
-                      )}
-
-                      <div className="flex items-center gap-3 text-xs text-gray-400 mt-2">
-                        <span className="flex items-center gap-1 font-medium text-gray-600">
-                          <Calendar size={13} className="text-gray-400" />
-                          Entrega: <strong className="text-gray-900">{formatDate(task.delivery_date)}</strong>
-                        </span>
-                        {task.comments_count ? (
-                          <span className="flex items-center gap-1 text-gray-500">
-                            <MessageSquare size={13} /> {task.comments_count}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
+                    {isAwaitingApproval && (
+                      <span className={cn(
+                        'px-2 py-0.5 rounded-lg text-[10px] font-bold text-white shrink-0',
+                        isPreProd ? 'bg-indigo-600' : 'bg-amber-600'
+                      )}>
+                        {isPreProd ? 'Aprovar Pré-prod' : 'Aprovar'}
+                      </span>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-3 self-end md:self-center shrink-0">
-                    <span className={cn('px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 border', badge.bg)}>
-                      <span className={cn('w-1.5 h-1.5 rounded-full', badge.dot)} />
-                      {badge.label}
+                  <div className="font-bold text-xs text-gray-900 dark:text-gray-100 truncate leading-tight flex items-center justify-between gap-1.5">
+                    <span className="truncate">{task.name}</span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 min-w-0 overflow-hidden flex-wrap">
+                    <span className={cn(
+                      'w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 shadow-xs',
+                      getAdminStyleStatusDot(task.status)
+                    )}>
+                      {(task.status === 'Concluída' || s.includes('conclu')) && (
+                        <Check size={8} strokeWidth={3} className="text-white shrink-0" />
+                      )}
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openTask(task.id);
-                      }}
-                      className={cn(
-                        'px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 active:scale-95',
-                        isPreProd
-                          ? 'bg-indigo-600 hover:bg-indigo-500 text-white'
-                          : isAwaitingApproval
-                          ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                          : 'bg-blue-600 hover:bg-blue-500 text-white'
-                      )}
-                    >
-                      <span>{isPreProd ? 'Aprovar Pré-produção' : isAwaitingApproval ? 'Revisar & Aprovar' : 'Ver Detalhes'}</span>
-                      <ArrowRight size={14} />
-                    </button>
+                    {isOverdue && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 leading-none bg-red-100 dark:bg-red-950/40 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800">
+                        Atrasado
+                      </span>
+                    )}
+
+                    <span className={cn('px-2 py-0.5 rounded-full text-[9px] uppercase font-bold shrink-0 leading-none', getAdminStyleStatusBadge(task.status))}>
+                      {task.status || 'Pendente'}
+                    </span>
+
+                    {catName && (
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[9px] font-semibold truncate max-w-[120px] border shrink-0 leading-none"
+                        style={{
+                          backgroundColor: catColor,
+                          borderColor: catColor,
+                          color: getCategoryTextColor(catColor),
+                        }}
+                      >
+                        {catName}
+                      </span>
+                    )}
+
+                    {task.media_links_count ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] text-blue-600 dark:text-blue-400 font-semibold shrink-0">
+                        <Film size={10} /> {task.media_links_count}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               );
             })}
+          </div>
+
+          {/* VISUALIZAÇÃO DESKTOP (TABELA NO PADRÃO DO ADMIN) */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-xs whitespace-nowrap">
+              <thead className="bg-gray-50/90 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-800 text-[11px] font-semibold uppercase tracking-wider h-8">
+                <tr>
+                  <th className="py-2 px-3 align-middle min-w-[240px]">Tarefa</th>
+                  <th className="py-2 px-3 align-middle">Empresa</th>
+                  <th className="py-2 px-3 align-middle">Status</th>
+                  <th className="py-2 px-3 align-middle">Categorias</th>
+                  <th className="py-2 px-3 align-middle">Entrega</th>
+                  <th className="py-2 px-3 align-middle text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {filteredTasks.map((task) => {
+                  const s = (task.status || '').toLowerCase();
+                  const isPreProd = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
+                  const isDone = s.includes('conclu') || s.includes('finaliz') || s.includes('aprovad');
+                  const isAwaitingApproval = isPreProd || (s.includes('aprova') && !isDone && !s.includes('altera'));
+                  const isOverdue = !isDone && Boolean(task.delivery_date && task.delivery_date.split('T')[0] < todayStr);
+                  const catColor = task.category_color || '#3b82f6';
+                  const catName = task.category_name;
+
+                  return (
+                    <tr
+                      key={task.id}
+                      onClick={() => openTask(task.id)}
+                      style={catName ? { borderLeft: `4px solid ${catColor}` } : undefined}
+                      className="transition-colors cursor-pointer h-10 max-h-10 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800 hover:bg-gray-50/80 dark:hover:bg-gray-750"
+                    >
+                      {/* 1. Tarefa */}
+                      <td className="py-1 px-3 align-middle h-10 max-h-10 overflow-hidden text-ellipsis whitespace-nowrap">
+                        <div className="flex items-center gap-2 min-w-0 h-full">
+                          <span className={cn(
+                            'w-4 h-4 rounded-full flex items-center justify-center shrink-0 shadow-2xs',
+                            getAdminStyleStatusDot(task.status)
+                          )}>
+                            {(task.status === 'Concluída' || s.includes('conclu')) && (
+                              <Check size={10} strokeWidth={3} className="text-white shrink-0" />
+                            )}
+                          </span>
+
+                          <span className="truncate font-medium text-gray-900 dark:text-gray-100 text-xs" title={task.name}>
+                            {task.name}
+                          </span>
+
+                          {task.media_links_count ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 shrink-0">
+                              <Film size={11} /> {task.media_links_count}
+                            </span>
+                          ) : null}
+
+                          {task.comments_count ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-gray-400 shrink-0">
+                              <MessageSquare size={11} /> {task.comments_count}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+
+                      {/* 2. Empresa */}
+                      <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 text-gray-600 dark:text-gray-300 text-xs overflow-hidden text-ellipsis whitespace-nowrap">
+                        <span className="truncate block">{task.client_name || user?.client_name || '-'}</span>
+                      </td>
+
+                      {/* 3. Status */}
+                      <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          {isOverdue && (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 tracking-tight bg-red-100 dark:bg-red-950/40 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800">
+                              Atrasado
+                            </span>
+                          )}
+                          <span className={cn('inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold', getAdminStyleStatusBadge(task.status))}>
+                            {task.status || 'Pendente'}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* 4. Categorias */}
+                      <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 whitespace-nowrap overflow-hidden text-ellipsis" title={catName || ''}>
+                        {catName ? (
+                          <span
+                            className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold shadow-2xs border truncate max-w-full"
+                            style={{
+                              backgroundColor: catColor,
+                              borderColor: catColor,
+                              color: getCategoryTextColor(catColor),
+                            }}
+                          >
+                            <span className="truncate">{catName}</span>
+                          </span>
+                        ) : (
+                          <span className="text-gray-300 dark:text-gray-600 text-xs">-</span>
+                        )}
+                      </td>
+
+                      {/* 5. Entrega */}
+                      <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 text-gray-600 dark:text-gray-300 text-xs font-medium whitespace-nowrap">
+                        {formatDate(task.delivery_date)}
+                      </td>
+
+                      {/* 6. Ação */}
+                      <td className="hidden md:table-cell py-1 px-3 align-middle h-10 max-h-10 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openTask(task.id);
+                          }}
+                          className={cn(
+                            'px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all inline-flex items-center gap-1 shadow-2xs cursor-pointer',
+                            isPreProd
+                              ? 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                              : isAwaitingApproval
+                              ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                              : 'bg-gray-100 dark:bg-gray-700 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 text-gray-700 dark:text-gray-200'
+                          )}
+                        >
+                          <span>{isPreProd ? 'Aprovar Pré-produção' : isAwaitingApproval ? 'Revisar & Aprovar' : 'Abrir'}</span>
+                          <ArrowRight size={12} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       ) : viewMode === 'kanban' ? (
         /* ======================================================== */
-        /* VISUALIZAÇÃO KANBAN POR ETAPAS DE STATUS                  */
+        /* VISUALIZAÇÃO KANBAN (Mesmo padrão visual do Admin)       */
         /* ======================================================== */
-        <div className="overflow-x-auto pb-6">
-          <div className="flex items-start gap-4 min-w-[1100px]">
-            {[
-              {
-                id: 'pre_producao',
-                title: 'Pré-produção',
-                filter: (st: string) => {
-                  const s = (st || '').toLowerCase();
-                  return s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
-                },
-                badge: 'bg-indigo-50 text-indigo-800 border-indigo-300 font-bold shadow-xs',
-                dot: 'bg-indigo-500 animate-pulse',
-                highlight: true,
-              },
-              {
-                id: 'nao_iniciada',
-                title: 'Não Iniciadas',
-                filter: (st: string) => {
-                  const s = (st || '').toLowerCase();
-                  return s.includes('não') || s.includes('pendente');
-                },
-                badge: 'bg-gray-100 text-gray-700 border-gray-200',
-                dot: 'bg-gray-400',
-              },
-              {
-                id: 'em_producao',
-                title: 'Em Produção',
-                filter: (st: string) => {
-                  const s = (st || '').toLowerCase();
-                  const isPre = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
-                  return s.includes('produ') && !s.includes('aprova') && !isPre;
-                },
-                badge: 'bg-blue-50 text-blue-700 border-blue-200',
-                dot: 'bg-blue-500',
-              },
-              {
-                id: 'em_aprovacao',
-                title: 'Aguardando Aprovação',
-                filter: (st: string) => {
-                  const s = (st || '').toLowerCase();
-                  return s.includes('aprova') && !s.includes('altera') && !s.includes('conclu') && !s.includes('aprovad');
-                },
-                badge: 'bg-amber-50 text-amber-800 border-amber-300 font-bold shadow-xs',
-                dot: 'bg-amber-500 animate-pulse',
-                highlight: true,
-              },
-              {
-                id: 'em_alteracao',
-                title: 'Em Alteração',
-                filter: (st: string) => {
-                  const s = (st || '').toLowerCase();
-                  return s.includes('altera');
-                },
-                badge: 'bg-purple-50 text-purple-700 border-purple-200',
-                dot: 'bg-purple-500',
-              },
-              {
-                id: 'concluida',
-                title: 'Concluídas / Aprovadas',
-                filter: (st: string) => {
-                  const s = (st || '').toLowerCase();
-                  return s.includes('conclu') || s.includes('aprovad');
-                },
-                badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                dot: 'bg-emerald-500',
-              },
-            ].map((column) => {
-              const colTasks = filteredTasks.filter((t) => column.filter(t.status));
+        <div className="flex flex-row gap-4 overflow-x-auto pb-6 items-start w-full">
+          {[
+            { id: 'pre_producao', title: 'Pré-produção', dot: 'bg-indigo-500' },
+            { id: 'nao_iniciada', title: 'Não iniciada', dot: 'bg-slate-400' },
+            { id: 'em_producao', title: 'Em produção', dot: 'bg-yellow-500' },
+            { id: 'em_aprovacao', title: 'Em aprovação', dot: 'bg-purple-500' },
+            { id: 'em_alteracao', title: 'Em alteração', dot: 'bg-amber-500' },
+            { id: 'aprovada', title: 'Aprovada', dot: 'bg-blue-500' },
+            { id: 'concluida', title: 'Concluída', dot: 'bg-emerald-500' },
+          ].map((column) => {
+            const colTasks = filteredTasks.filter((t) => getClientKanbanColumnId(t.status) === column.id);
 
-              return (
-                <div
-                  key={column.id}
-                  className={cn(
-                    'w-72 shrink-0 rounded-2xl p-3.5 border flex flex-col max-h-[80vh] transition-all',
-                    column.highlight
-                      ? 'bg-amber-50/40 border-amber-200 ring-1 ring-amber-300/50'
-                      : 'bg-gray-50/70 border-gray-200/80'
-                  )}
-                >
-                  {/* Column Header */}
-                  <div className="flex items-center justify-between pb-3 mb-3 border-b border-gray-200/70">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className={cn('w-2 h-2 rounded-full shrink-0', column.dot)} />
-                      <h4 className="font-bold text-xs text-gray-800 truncate">{column.title}</h4>
-                    </div>
-                    <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0', column.badge)}>
-                      {colTasks.length}
-                    </span>
+            return (
+              <div
+                key={column.id}
+                className="w-[290px] xl:w-[320px] 2xl:flex-1 min-w-[280px] flex-shrink-0 bg-white dark:bg-gray-800 rounded-2xl p-3.5 border border-gray-200 dark:border-gray-700 flex flex-col shadow-sm transition-all duration-150"
+              >
+                {/* Column Header (Padrão Admin) */}
+                <div className="flex items-center justify-between mb-3 px-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', column.dot)} />
+                    <h3 className="font-bold text-xs text-gray-700 dark:text-gray-200 uppercase tracking-wider truncate">
+                      {column.title}
+                    </h3>
                   </div>
-
-                  {/* Column Task Cards */}
-                  <div className="space-y-3 overflow-y-auto pr-1 flex-1">
-                    {colTasks.length === 0 ? (
-                      <div className="p-6 text-center rounded-xl border border-dashed border-gray-200/90 text-gray-400 text-xs italic bg-white/40">
-                        Nenhuma tarefa
-                      </div>
-                    ) : (
-                      colTasks.map((task) => {
-                        const coverUrl = getTaskCoverUrl(task);
-                        const isAwaitingApproval = column.id === 'em_aprovacao' || column.id === 'pre_producao';
-                        const isPreProdCol = column.id === 'pre_producao';
-                        const isOverdue = task.delivery_date && task.delivery_date.split('T')[0] < todayStr;
-                        const isToday = task.delivery_date && task.delivery_date.split('T')[0] === todayStr;
-
-                        return (
-                          <div
-                            key={task.id}
-                            onClick={() => openTask(task.id)}
-                            className={cn(
-                              'bg-white rounded-xl border p-3 shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col group hover:-translate-y-0.5',
-                              isAwaitingApproval ? 'border-amber-300 ring-1 ring-amber-400/40 bg-amber-50/10' : 'border-gray-200'
-                            )}
-                          >
-                            {/* Card Media Preview */}
-                            {coverUrl ? (
-                              <div className="w-full h-32 rounded-lg overflow-hidden mb-2.5 bg-gray-100 border border-gray-100 relative">
-                                <img
-                                  src={coverUrl}
-                                  alt={task.name}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                />
-                                {task.category_name && (
-                                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider bg-black/60 text-white backdrop-blur-md">
-                                    {task.category_name}
-                                  </span>
-                                )}
-                              </div>
-                            ) : null}
-
-                            {/* Category Tag */}
-                            <div className="flex items-center gap-1.5 mb-1.5">
-                              <span
-                                className="w-2 h-2 rounded-full shrink-0"
-                                style={{ backgroundColor: task.category_color || '#3b82f6' }}
-                              />
-                              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider truncate">
-                                {task.category_name || 'Geral'}
-                              </span>
-                            </div>
-
-                            {/* Title */}
-                            <h5 className="text-xs font-bold text-gray-900 group-hover:text-blue-600 transition-colors line-clamp-2 leading-snug mb-2">
-                              {task.name}
-                            </h5>
-
-                            {/* Footer: Date & Comments & Action */}
-                            <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-[11px]">
-                              <span
-                                className={cn(
-                                  'flex items-center gap-1 font-semibold',
-                                  isOverdue ? 'text-red-600' : isToday ? 'text-amber-600' : 'text-gray-500'
-                                )}
-                              >
-                                <Calendar size={11} />
-                                {isOverdue ? 'Atrasada (' + formatDate(task.delivery_date) + ')' : isToday ? 'Entrega Hoje!' : formatDate(task.delivery_date)}
-                              </span>
-
-                              <div className="flex items-center gap-2">
-                                {task.comments_count ? (
-                                  <span className="flex items-center gap-0.5 text-gray-400 font-medium text-[10px]">
-                                    <MessageSquare size={11} /> {task.comments_count}
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
-
-                            {/* Action Button */}
-                            {isAwaitingApproval && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openTask(task.id);
-                                }}
-                                className={cn(
-                                  'mt-2.5 w-full py-1.5 text-white rounded-lg text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5',
-                                  isPreProdCol ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-amber-600 hover:bg-amber-500'
-                                )}
-                              >
-                                <FileCheck2 size={13} />
-                                <span>{isPreProdCol ? 'Aprovar Pré-produção' : 'Revisar & Aprovar'}</span>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 shrink-0">
+                    {colTasks.length}
+                  </span>
                 </div>
-              );
-            })}
-          </div>
+
+                {/* Column Task Cards (Padrão Admin) */}
+                <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-0.5">
+                  {colTasks.length === 0 ? (
+                    <div className="text-center py-8 text-xs text-gray-400 border border-dashed border-gray-200 dark:border-gray-700 rounded-xl">
+                      Nenhuma tarefa
+                    </div>
+                  ) : (
+                    colTasks.map((task) => {
+                      const isAwaitingApproval = column.id === 'em_aprovacao' || column.id === 'pre_producao';
+                      const isPreProdCol = column.id === 'pre_producao';
+                      const isDone = column.id === 'concluida' || column.id === 'aprovada';
+                      const isOverdue = !isDone && Boolean(task.delivery_date && task.delivery_date.split('T')[0] < todayStr);
+                      const catColor = task.category_color || '#3b82f6';
+                      const catName = task.category_name || 'Geral';
+
+                      return (
+                        <div
+                          key={task.id}
+                          onClick={() => openTask(task.id)}
+                          style={{ borderLeft: `4px solid ${catColor}` }}
+                          className="p-3.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-xs hover:shadow-md transition-all cursor-pointer select-none group"
+                        >
+                          <div className="flex items-center justify-between gap-1 mb-1.5 flex-wrap">
+                            <span
+                              className="text-[10px] font-semibold px-2 py-0.5 rounded-md text-white"
+                              style={{ backgroundColor: catColor }}
+                            >
+                              {catName}
+                            </span>
+                            <span className="text-[10px] text-gray-500 dark:text-gray-400 font-medium">
+                              {formatDate(task.delivery_date)}
+                            </span>
+                          </div>
+
+                          {isOverdue && (
+                            <div className="mb-1.5">
+                              <span className="text-[10px] bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800 font-bold px-1.5 py-0.5 rounded inline-block">
+                                Atrasada
+                              </span>
+                            </div>
+                          )}
+
+                          <h4 className="font-semibold text-xs text-gray-900 dark:text-gray-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors line-clamp-2">
+                            {task.name}
+                          </h4>
+
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 truncate">
+                            {task.client_name || user?.client_name || ''}
+                          </p>
+
+                          <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-700 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
+                            <div className="flex items-center gap-2">
+                              {task.media_links_count ? (
+                                <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium">
+                                  <Film size={12} /> {task.media_links_count}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {task.comments_count ? (
+                              <span className="flex items-center gap-1 text-gray-400">
+                                <MessageSquare size={12} /> {task.comments_count}
+                              </span>
+                            ) : null}
+                          </div>
+
+                          {isAwaitingApproval && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openTask(task.id);
+                              }}
+                              className={cn(
+                                'mt-2.5 w-full py-1.5 text-white rounded-lg text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
+                                isPreProdCol ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-amber-600 hover:bg-amber-500'
+                              )}
+                            >
+                              <FileCheck2 size={13} />
+                              <span>{isPreProdCol ? 'Aprovar Pré-produção' : 'Revisar & Aprovar'}</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       ) : (
         /* ======================================================== */
@@ -1515,266 +1977,516 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       {/* ======================================================== */}
       {/* MODAL DETALHES DA TAREFA EXCLUSIVO DO CLIENTE             */}
       {/* ======================================================== */}
-      {selectedTaskId && (
-        <ModalPortal>
-          <div
-            onClick={closeTask}
-            className="fixed inset-0 !m-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
-          >
+      {selectedTaskId && (() => {
+        const taskMediaList: TaskMediaLink[] = taskDetail?.media || taskDetail?.media_links || [];
+
+        const getMediaCategory = (m: TaskMediaLink): 'video' | 'image' | 'document' => {
+          if (!m || !m.url) return 'document';
+          const cleanUrl = (m.url || '').toLowerCase().trim();
+          if (m.media_type === 'video') return 'video';
+          if (m.media_type === 'document') return 'document';
+          if (m.media_type === 'image') return 'image';
+
+          if (
+            cleanUrl.includes('youtube.com') ||
+            cleanUrl.includes('youtu.be') ||
+            cleanUrl.includes('vimeo.com') ||
+            cleanUrl.includes('loom.com') ||
+            cleanUrl.includes('tiktok.com') ||
+            cleanUrl.includes('/shorts/') ||
+            cleanUrl.includes('/reel/') ||
+            /\.(mp4|webm|mov|avi|mkv|m4v)(\?.*)?$/i.test(cleanUrl)
+          ) {
+            return 'video';
+          }
+
+          if (
+            /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)(\?.*)?$/i.test(cleanUrl) ||
+            cleanUrl.includes('docs.google.com/document') ||
+            cleanUrl.includes('docs.google.com/spreadsheets') ||
+            cleanUrl.includes('docs.google.com/presentation') ||
+            cleanUrl.includes('notion.so')
+          ) {
+            return 'document';
+          }
+
+          if (
+            /\.(jpg|jpeg|png|webp|gif|svg|avif|bmp)(\?.*)?$/i.test(cleanUrl) ||
+            cleanUrl.includes('images.unsplash.com') ||
+            cleanUrl.includes('imgur.com') ||
+            cleanUrl.startsWith('data:image')
+          ) {
+            return 'image';
+          }
+
+          if (cleanUrl.includes('drive.google.com') || cleanUrl.includes('/file/d/')) {
+            if (cleanUrl.includes('video') || /\.(mp4|webm|mov|avi|mkv|m4v)/i.test(cleanUrl)) return 'video';
+            if (/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)/i.test(cleanUrl)) return 'document';
+            return 'image';
+          }
+
+          return 'document';
+        };
+
+        const isImageMedia = (m: TaskMediaLink) => getMediaCategory(m) === 'image';
+        const isVideoMedia = (m: TaskMediaLink) => getMediaCategory(m) === 'video';
+        const hasLateralPreviews = taskMediaList.length > 0;
+        const activeMedia = taskMediaList.find((m) => m.id === selectedMediaId) || taskMediaList[0];
+        const activeCategory = activeMedia ? getMediaCategory(activeMedia) : 'image';
+
+        return (
+          <ModalPortal>
             <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+              onClick={closeTask}
+              className="fixed inset-0 !m-0 z-50 flex items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
             >
-              {loadingDetail || !taskDetail ? (
-                <div className="p-16 text-center space-y-3">
-                  <Loader2 size={36} className="animate-spin text-blue-600 mx-auto" />
-                  <p className="text-xs text-gray-500 font-medium">Carregando detalhes e mídias da tarefa...</p>
-                </div>
-              ) : (
-                <>
-                  {/* Header do Modal */}
-                  <div className="p-5 sm:p-6 border-b border-gray-100 bg-gray-50/80 flex items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                        <span
-                          className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white uppercase tracking-wider"
-                          style={{ backgroundColor: taskDetail.category_color || '#3b82f6' }}
-                        >
-                          {taskDetail.category_name || 'Geral'}
-                        </span>
-                        <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold border', getStatusBadge(taskDetail.status).bg)}>
-                          {getStatusBadge(taskDetail.status).label}
-                        </span>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={cn(
+                  'w-full h-full sm:h-[94vh] sm:max-h-[96vh] sm:rounded-2xl bg-white dark:bg-gray-900 shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 transition-all',
+                  hasLateralPreviews
+                    ? 'sm:max-w-5xl md:max-w-6xl lg:max-w-7xl xl:max-w-[1550px] 2xl:max-w-[1720px]'
+                    : 'sm:max-w-3xl'
+                )}
+              >
+                {!taskDetail ? (
+                  <div className="p-16 text-center space-y-3 my-auto">
+                    <Loader2 size={36} className="animate-spin text-blue-600 mx-auto" />
+                    <p className="text-xs text-gray-500 font-medium">Carregando detalhes e mídias da tarefa...</p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Header do Modal */}
+                    <div className="p-5 sm:p-6 border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-850 flex items-start justify-between gap-4 shrink-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                          <span
+                            className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white uppercase tracking-wider"
+                            style={{ backgroundColor: taskDetail.category_color || '#3b82f6' }}
+                          >
+                            {taskDetail.category_name || 'Geral'}
+                          </span>
+                          <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold border', getStatusBadge(taskDetail.status).bg)}>
+                            {getStatusBadge(taskDetail.status).label}
+                          </span>
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-extrabold text-gray-900 dark:text-gray-100 leading-snug">
+                          {taskDetail.name}
+                        </h3>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 flex items-center gap-2">
+                          <span>Prazo de Entrega: <strong className="text-gray-800 dark:text-gray-200">{formatDate(taskDetail.delivery_date)}</strong></span>
+                        </p>
                       </div>
-                      <h3 className="text-lg sm:text-xl font-extrabold text-gray-900 leading-snug">
-                        {taskDetail.name}
-                      </h3>
-                      <p className="text-xs text-gray-500 mt-1 flex items-center gap-2">
-                        <span>Prazo de Entrega: <strong className="text-gray-800">{formatDate(taskDetail.delivery_date)}</strong></span>
-                      </p>
+
+                      <button
+                        type="button"
+                        onClick={closeTask}
+                        className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/60 dark:hover:bg-gray-800 rounded-xl transition-colors"
+                        title="Fechar janela"
+                      >
+                        <X size={20} />
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={closeTask}
-                      className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-200/60 rounded-xl transition-colors"
-                      title="Fechar janela"
-                    >
-                      <X size={20} />
-                    </button>
-                  </div>
+                    {/* Body do Modal + Coluna Lateral de Mídia */}
+                    <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+                      {/* Coluna Esquerda: Dados da Tarefa, Anexos e Comentários */}
+                      <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 min-w-0 bg-white dark:bg-gray-900">
+                        {/* Descrição / Briefing (Exibe o texto limpo sem mostrar tags HTML brutas) */}
+                        {stripHtmlTags(taskDetail.description) && (
+                          <div>
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">
+                              Descrição / Briefing
+                            </h4>
+                            <div className="p-4 bg-gray-50 dark:bg-gray-800/60 rounded-2xl border border-gray-100 dark:border-gray-800 text-xs sm:text-sm text-gray-700 dark:text-gray-200 whitespace-pre-wrap leading-relaxed">
+                              {stripHtmlTags(taskDetail.description)}
+                            </div>
+                          </div>
+                        )}
 
-                  {/* Body do Modal */}
-                  <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
-                    {/* Descrição / Briefing (Exibe o texto limpo sem mostrar tags HTML brutas) */}
-                    {stripHtmlTags(taskDetail.description) && (
-                      <div>
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">
-                          Descrição / Briefing
-                        </h4>
-                        <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100 text-xs sm:text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">
-                          {stripHtmlTags(taskDetail.description)}
-                        </div>
-                      </div>
-                    )}
+                        {/* Lista de Mídias / Links de Entrega */}
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2.5 flex items-center gap-1.5">
+                            <Paperclip size={13} className="text-blue-600" />
+                            <span>Mídias & Entregáveis Anexados ({taskMediaList.length})</span>
+                          </h4>
 
-                    {/* Galeria de Mídias / Links de Entrega */}
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2.5 flex items-center gap-1.5">
-                        <Paperclip size={13} className="text-blue-600" />
-                        <span>Mídias & Entregáveis Anexados ({taskDetail.media_links?.length || 0})</span>
-                      </h4>
+                          {taskMediaList.length === 0 ? (
+                            <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-2xl border border-dashed border-gray-200 dark:border-gray-700 text-center text-xs text-gray-400">
+                              Nenhum link ou arquivo anexado a esta tarefa até o momento.
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              {taskMediaList.map((media: TaskMediaLink, idx: number) => {
+                                const isVid = isVideoMedia(media);
+                                const isImg = isImageMedia(media);
+                                const isSelected =
+                                  media.id === selectedMediaId ||
+                                  (!selectedMediaId && (activeMedia?.id === media.id || idx === 0));
 
-                      {!taskDetail.media_links || taskDetail.media_links.length === 0 ? (
-                        <div className="p-4 bg-gray-50 rounded-2xl border border-dashed border-gray-200 text-center text-xs text-gray-400">
-                          Nenhum link ou arquivo anexado a esta tarefa até o momento.
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {taskDetail.media_links.map((media: any) => {
-                            const cleanUrl = (media.url || '').toLowerCase();
-                            const isVid = media.media_type === 'video' ||
-                              /(?:youtu\.be\/|youtube\.com|vimeo\.com|loom\.com|tiktok\.com|\.(mp4|webm|mov|avi|mkv|m4v))/i.test(cleanUrl) ||
-                              (cleanUrl.includes('drive.google.com') && cleanUrl.includes('video'));
-                            const isDoc = media.media_type === 'document' ||
-                              /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)/i.test(cleanUrl) ||
-                              cleanUrl.includes('docs.google.com') ||
-                              cleanUrl.includes('notion.so');
-                            const isImg = !isVid && !isDoc && (
-                              media.media_type === 'image' ||
-                              /\.(jpg|jpeg|png|webp|gif|svg|avif|bmp)/i.test(cleanUrl) ||
-                              cleanUrl.startsWith('data:image') ||
-                              cleanUrl.includes('drive.google.com')
-                            );
-
-                            return (
-                              <div
-                                key={media.id}
-                                className="p-3 bg-gray-50 hover:bg-blue-50/40 rounded-2xl border border-gray-200/80 transition-all flex items-center justify-between gap-3 group"
-                              >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <div className="w-10 h-10 rounded-xl bg-white border border-gray-200 flex items-center justify-center shrink-0 shadow-2xs">
-                                    {isVid ? (
-                                      <Film size={18} className="text-blue-600" />
-                                    ) : isImg ? (
-                                      <ImageIcon size={18} className="text-emerald-600" />
-                                    ) : (
-                                      <FileText size={18} className="text-amber-600" />
+                                return (
+                                  <div
+                                    key={media.id}
+                                    onClick={() => {
+                                      setSelectedMediaId(media.id);
+                                      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                                        setTimeout(() => {
+                                          previewSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                        }, 60);
+                                      }
+                                    }}
+                                    className={cn(
+                                      'p-3 rounded-2xl transition-all flex items-center justify-between gap-3 cursor-pointer group',
+                                      isSelected
+                                        ? 'border-2 border-blue-600 dark:border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/30 dark:bg-blue-950/20 shadow-xs'
+                                        : 'border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 hover:bg-gray-100/80 dark:hover:bg-gray-800'
                                     )}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <p className="font-bold text-xs text-gray-900 truncate">
-                                      {media.description || media.media_type || 'Mídia da Tarefa'}
-                                    </p>
-                                    <p className="text-[11px] text-gray-400 truncate mt-0.5">
-                                      {media.url}
-                                    </p>
-                                  </div>
-                                </div>
+                                    title="Clique para visualizar esta mídia ao lado"
+                                  >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <div className="w-10 h-10 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center shrink-0 shadow-2xs">
+                                        {isVid ? (
+                                          <Film size={18} className="text-blue-600 dark:text-blue-400" />
+                                        ) : isImg ? (
+                                          <ImageIcon size={18} className="text-emerald-600 dark:text-emerald-400" />
+                                        ) : (
+                                          <FileText size={18} className="text-amber-600 dark:text-amber-400" />
+                                        )}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className={cn(
+                                          'font-bold text-xs truncate',
+                                          isSelected ? 'text-blue-600 dark:text-blue-400' : 'text-gray-900 dark:text-gray-100'
+                                        )}>
+                                          {media.title || media.description || 'Mídia da Tarefa'}
+                                        </p>
+                                        <p className="text-[11px] text-gray-400 truncate mt-0.5">
+                                          {media.url}
+                                        </p>
+                                      </div>
+                                    </div>
 
-                                <a
-                                  href={media.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-3 py-1.5 bg-white group-hover:bg-blue-600 group-hover:text-white text-gray-700 border border-gray-200 group-hover:border-blue-600 rounded-xl text-xs font-bold transition-all shadow-2xs shrink-0 flex items-center gap-1"
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {isSelected && (
+                                        <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-500/40 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+                                          Exibindo
+                                        </span>
+                                      )}
+                                      <a
+                                        href={media.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="px-3 py-1.5 bg-white dark:bg-gray-800 hover:bg-blue-600 hover:text-white text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:border-blue-600 rounded-xl text-xs font-bold transition-all shadow-2xs shrink-0 flex items-center gap-1"
+                                      >
+                                        <span>Abrir</span>
+                                        <ExternalLink size={12} />
+                                      </a>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Timeline de Comentários e Alterações */}
+                        <div className="pt-4 border-t border-gray-100 dark:border-gray-800">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-3 flex items-center gap-1.5">
+                            <MessageSquare size={13} className="text-blue-600" />
+                            <span>Histórico & Comentários da Tarefa ({taskDetail.comments?.length || 0})</span>
+                          </h4>
+
+                          <div className="space-y-3 max-h-56 overflow-y-auto pr-1 mb-4">
+                            {!taskDetail.comments || taskDetail.comments.length === 0 ? (
+                              <p className="text-xs text-gray-400 italic">
+                                Nenhum comentário registrado ainda. Envie uma mensagem abaixo para falar com a equipe.
+                              </p>
+                            ) : (
+                              taskDetail.comments.map((comment: any) => {
+                                const isChangeReq = comment.type === 'change_request' || comment.type === 'rejection';
+                                const isApproval = comment.type === 'approval';
+
+                                return (
+                                  <div
+                                    key={comment.id}
+                                    className={cn(
+                                      'p-3 rounded-2xl text-xs border leading-relaxed',
+                                      isApproval
+                                        ? 'bg-teal-50 border-teal-200 text-teal-900'
+                                        : isChangeReq
+                                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200'
+                                    )}
+                                  >
+                                    <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500 mb-1">
+                                      <span className="flex items-center gap-1">
+                                        <UserIcon size={12} />
+                                        {comment.user_name || 'Usuário'}
+                                      </span>
+                                      <span>{formatDate(comment.created_at)}</span>
+                                    </div>
+                                    <p className="whitespace-pre-wrap">{comment.content}</p>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+
+                          {/* Campo para o Cliente Comentar */}
+                          <form onSubmit={handleSendComment} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              placeholder="Adicione um comentário ou dúvida para a equipe da agência..."
+                              value={commentText}
+                              onChange={(e) => setCommentText(e.target.value)}
+                              className="flex-1 px-4 py-2.5 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                            />
+                            <button
+                              type="submit"
+                              disabled={submittingComment || !commentText.trim()}
+                              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 shrink-0"
+                            >
+                              {submittingComment ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                              <span>Enviar</span>
+                            </button>
+                          </form>
+                        </div>
+
+                        {/* Pré-visualização de Mídia no Mobile */}
+                        {hasLateralPreviews && activeMedia && (
+                          <div ref={previewSectionRef} className="block lg:hidden pt-6 border-t border-gray-200 dark:border-gray-800 space-y-4">
+                            <div className="flex items-center justify-between pb-2 border-b border-gray-200 dark:border-gray-700">
+                              <span className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                                Pré-visualização da Mídia
+                              </span>
+                              {taskMediaList.length > 1 && (
+                                <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded-lg border border-gray-200 dark:border-gray-700">
+                                  <button
+                                    type="button"
+                                    disabled={taskMediaList.indexOf(activeMedia) <= 0}
+                                    onClick={() => {
+                                      const curIdx = taskMediaList.indexOf(activeMedia);
+                                      if (curIdx > 0) setSelectedMediaId(taskMediaList[curIdx - 1].id);
+                                    }}
+                                    className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30"
+                                  >
+                                    <ChevronLeft size={14} />
+                                  </button>
+                                  <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 px-1 select-none">
+                                    {taskMediaList.indexOf(activeMedia) + 1} de {taskMediaList.length}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={taskMediaList.indexOf(activeMedia) >= taskMediaList.length - 1}
+                                    onClick={() => {
+                                      const curIdx = taskMediaList.indexOf(activeMedia);
+                                      if (curIdx < taskMediaList.length - 1) setSelectedMediaId(taskMediaList[curIdx + 1].id);
+                                    }}
+                                    className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30"
+                                  >
+                                    <ChevronRight size={14} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {activeCategory === 'video' ? (
+                              <ClientTaskVideoPreviewCard
+                                key={`mob-${activeMedia.url || activeMedia.id}`}
+                                media={activeMedia}
+                                taskName={taskDetail?.name}
+                                onExpand={(isVert) => {
+                                  const orig = taskMediaList.findIndex((m) => m.id === activeMedia.id);
+                                  setMediaViewerState({ list: taskMediaList, index: Math.max(0, orig), isVertical: isVert });
+                                }}
+                              />
+                            ) : activeCategory === 'image' ? (
+                              <ClientTaskImagePreviewCard
+                                key={`mob-${activeMedia.url || activeMedia.id}`}
+                                media={activeMedia}
+                                onExpand={() => {
+                                  const orig = taskMediaList.findIndex((m) => m.id === activeMedia.id);
+                                  setMediaViewerState({ list: taskMediaList, index: Math.max(0, orig) });
+                                }}
+                              />
+                            ) : (
+                              <ClientTaskDocumentPreviewCard key={`mob-${activeMedia.url || activeMedia.id}`} media={activeMedia} />
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Coluna Direita (Desktop): Mídia Anexada ao Lado da Visualização da Tarefa */}
+                      {hasLateralPreviews && activeMedia && (
+                        <div className="hidden lg:flex w-[500px] xl:w-[580px] 2xl:w-[660px] shrink-0 border-l border-gray-200 dark:border-gray-800 bg-gray-50/80 dark:bg-gray-850 p-5 sm:p-6 flex-col gap-4 overflow-y-auto">
+                          <div className="flex items-center justify-between pb-2 border-b border-gray-200 dark:border-gray-700">
+                            <span className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                              Pré-visualização da Mídia
+                            </span>
+
+                            {taskMediaList.length > 1 && (
+                              <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded-lg border border-gray-200 dark:border-gray-700">
+                                <button
+                                  type="button"
+                                  disabled={taskMediaList.indexOf(activeMedia) <= 0}
+                                  onClick={() => {
+                                    const curIdx = taskMediaList.indexOf(activeMedia);
+                                    if (curIdx > 0) setSelectedMediaId(taskMediaList[curIdx - 1].id);
+                                  }}
+                                  className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-gray-600 dark:text-gray-300"
+                                  title="Mídia anterior"
                                 >
-                                  <span>Abrir</span>
-                                  <ExternalLink size={12} />
-                                </a>
+                                  <ChevronLeft size={14} />
+                                </button>
+                                <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 px-1 select-none">
+                                  {taskMediaList.indexOf(activeMedia) + 1} de {taskMediaList.length}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={taskMediaList.indexOf(activeMedia) >= taskMediaList.length - 1}
+                                  onClick={() => {
+                                    const curIdx = taskMediaList.indexOf(activeMedia);
+                                    if (curIdx < taskMediaList.length - 1) setSelectedMediaId(taskMediaList[curIdx + 1].id);
+                                  }}
+                                  className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-gray-600 dark:text-gray-300"
+                                  title="Próxima mídia"
+                                >
+                                  <ChevronRight size={14} />
+                                </button>
                               </div>
-                            );
-                          })}
+                            )}
+                          </div>
+
+                          {/* Card de Pré-visualização Ativa */}
+                          {activeCategory === 'video' ? (
+                            <ClientTaskVideoPreviewCard
+                              key={activeMedia.url || activeMedia.id}
+                              media={activeMedia}
+                              taskName={taskDetail?.name}
+                              onExpand={(isVert) => {
+                                const orig = taskMediaList.findIndex((m) => m.id === activeMedia.id);
+                                setMediaViewerState({ list: taskMediaList, index: Math.max(0, orig), isVertical: isVert });
+                              }}
+                            />
+                          ) : activeCategory === 'image' ? (
+                            <ClientTaskImagePreviewCard
+                              key={activeMedia.url || activeMedia.id}
+                              media={activeMedia}
+                              onExpand={() => {
+                                const orig = taskMediaList.findIndex((m) => m.id === activeMedia.id);
+                                setMediaViewerState({ list: taskMediaList, index: Math.max(0, orig) });
+                              }}
+                            />
+                          ) : (
+                            <ClientTaskDocumentPreviewCard key={activeMedia.url || activeMedia.id} media={activeMedia} />
+                          )}
+
+                          {/* Barra seletora quando houver mais de 1 mídia */}
+                          {taskMediaList.length > 1 && (
+                            <div className="space-y-1.5 pt-1">
+                              <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                                Outras mídias desta tarefa ({taskMediaList.length})
+                              </span>
+                              <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-1">
+                                {taskMediaList.map((m, idx) => {
+                                  const isCur = m.id === activeMedia.id;
+                                  const isVid = isVideoMedia(m);
+                                  const isImg = isImageMedia(m);
+                                  return (
+                                    <button
+                                      key={m.id}
+                                      type="button"
+                                      onClick={() => setSelectedMediaId(m.id)}
+                                      className={cn(
+                                        'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs transition-all outline-none focus:outline-none shrink-0 cursor-pointer',
+                                        isCur
+                                          ? 'border-2 border-blue-600 dark:border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/30 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 font-bold shadow-xs'
+                                          : 'border border-gray-200 dark:border-gray-700 bg-gray-100/80 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-750 font-medium'
+                                      )}
+                                    >
+                                      {isVid ? (
+                                        <Film size={13} className={isCur ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400'} />
+                                      ) : isImg ? (
+                                        <ImageIcon size={13} className={isCur ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400'} />
+                                      ) : (
+                                        <FileText size={13} className={isCur ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400'} />
+                                      )}
+                                      <span className="truncate max-w-[130px]">{m.title || m.description || `Item ${idx + 1}`}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
 
-                    {/* Timeline de Comentários e Alterações */}
-                    <div className="pt-4 border-t border-gray-100">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-3 flex items-center gap-1.5">
-                        <MessageSquare size={13} className="text-blue-600" />
-                        <span>Histórico & Comentários da Tarefa ({taskDetail.comments?.length || 0})</span>
-                      </h4>
+                    {/* Footer com Ações Permitidas para o Cliente (Exibir quando a tarefa está em Pré-produção ou Em aprovação) */}
+                    {(() => {
+                      const s = (taskDetail.status || '').toLowerCase();
+                      const isDetailPreProd =
+                        s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
+                      const isDetailAwaitingApproval =
+                        isDetailPreProd || (s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera'));
+                      if (!isDetailAwaitingApproval) return null;
+                      return (
+                        <div className="p-4 sm:p-5 border-t border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-850 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
+                          <span className="text-xs text-gray-500 dark:text-gray-400 text-center sm:text-left">
+                            {isDetailPreProd
+                              ? 'Esta tarefa está em Pré-produção. Aprove para iniciar a Produção ou solicite alterações.'
+                              : 'Revise o material com atenção antes de aprovar.'}
+                          </span>
 
-                      <div className="space-y-3 max-h-56 overflow-y-auto pr-1 mb-4">
-                        {!taskDetail.comments || taskDetail.comments.length === 0 ? (
-                          <p className="text-xs text-gray-400 italic">
-                            Nenhum comentário registrado ainda. Envie uma mensagem abaixo para falar com a equipe.
-                          </p>
-                        ) : (
-                          taskDetail.comments.map((comment: any) => {
-                            const isChangeReq = comment.type === 'change_request' || comment.type === 'rejection';
-                            const isApproval = comment.type === 'approval';
+                          <div className="flex items-center justify-end gap-2 flex-wrap">
+                            {/* Botão Solicitar Alteração */}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActionModal({
+                                  isOpen: true,
+                                  type: 'request_change',
+                                  reason: '',
+                                  submitting: false,
+                                })
+                              }
+                              className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <AlertTriangle size={15} />
+                              <span>Solicitar Alteração</span>
+                            </button>
 
-                            return (
-                              <div
-                                key={comment.id}
-                                className={cn(
-                                  'p-3 rounded-2xl text-xs border leading-relaxed',
-                                  isApproval
-                                    ? 'bg-teal-50 border-teal-200 text-teal-900'
-                                    : isChangeReq
-                                    ? 'bg-amber-50 border-amber-200 text-amber-900'
-                                    : 'bg-gray-50 border-gray-200 text-gray-800'
-                                )}
-                              >
-                                <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500 mb-1">
-                                  <span className="flex items-center gap-1">
-                                    <UserIcon size={12} />
-                                    {comment.user_name || 'Usuário'}
-                                  </span>
-                                  <span>{formatDate(comment.created_at)}</span>
-                                </div>
-                                <p className="whitespace-pre-wrap">{comment.content}</p>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-
-                      {/* Campo para o Cliente Comentar */}
-                      <form onSubmit={handleSendComment} className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          placeholder="Adicione um comentário ou dúvida para a equipe da agência..."
-                          value={commentText}
-                          onChange={(e) => setCommentText(e.target.value)}
-                          className="flex-1 px-4 py-2.5 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                        />
-                        <button
-                          type="submit"
-                          disabled={submittingComment || !commentText.trim()}
-                          className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 shrink-0"
-                        >
-                          {submittingComment ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                          <span>Enviar</span>
-                        </button>
-                      </form>
-                    </div>
-                  </div>
-
-                  {/* Footer com Ações Permitidas para o Cliente (Exibir quando a tarefa está em Pré-produção ou Em aprovação) */}
-                  {(() => {
-                    const s = (taskDetail.status || '').toLowerCase();
-                    const isDetailPreProd =
-                      s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
-                    const isDetailAwaitingApproval =
-                      isDetailPreProd || (s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera'));
-                    if (!isDetailAwaitingApproval) return null;
-                    return (
-                      <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50/90 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                        <span className="text-xs text-gray-500 text-center sm:text-left">
-                          {isDetailPreProd
-                            ? 'Esta tarefa está em Pré-produção. Aprove para iniciar a Produção ou solicite alterações.'
-                            : 'Revise o material com atenção antes de aprovar.'}
-                        </span>
-
-                        <div className="flex items-center justify-end gap-2 flex-wrap">
-                          {/* Botão Solicitar Alteração */}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActionModal({
-                                isOpen: true,
-                                type: 'request_change',
-                                reason: '',
-                                submitting: false,
-                              })
-                            }
-                            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition-colors flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <AlertTriangle size={15} />
-                            <span>Solicitar Alteração</span>
-                          </button>
-
-                          {/* Botão Aprovar */}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActionModal({
-                                isOpen: true,
-                                type: 'approve',
-                                reason: '',
-                                submitting: false,
-                              })
-                            }
-                            className={cn(
-                              'px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer',
-                              isDetailPreProd ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-emerald-600 hover:bg-emerald-500'
-                            )}
-                          >
-                            <CheckCircle2 size={16} />
-                            <span>{isDetailPreProd ? 'Aprovar para Produção' : 'Aprovar Tarefa'}</span>
-                          </button>
+                            {/* Botão Aprovar */}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActionModal({
+                                  isOpen: true,
+                                  type: 'approve',
+                                  reason: '',
+                                  submitting: false,
+                                })
+                              }
+                              className={cn(
+                                'px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer',
+                                isDetailPreProd ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-emerald-600 hover:bg-emerald-500'
+                              )}
+                            >
+                              <CheckCircle2 size={16} />
+                              <span>{isDetailPreProd ? 'Aprovar para Produção' : 'Aprovar Tarefa'}</span>
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })()}
-                </>
-              )}
+                      );
+                    })()}
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        </ModalPortal>
-      )}
+          </ModalPortal>
+        );
+      })()}
 
       {/* ======================================================== */}
       {/* MODAL DE CONFIRMAÇÃO DE AÇÃO (Aprovar / Alteração / Reprovar) */}
@@ -1996,6 +2708,19 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
               </div>
             </div>
           </div>
+        </ModalPortal>
+      )}
+
+      {/* Visualizador de Mídia em Tela Cheia */}
+      {mediaViewerState && (
+        <ModalPortal>
+          <MediaViewer
+            isOpen={true}
+            mediaList={mediaViewerState.list}
+            initialIndex={mediaViewerState.index}
+            defaultIsVertical={mediaViewerState.isVertical}
+            onClose={() => setMediaViewerState(null)}
+          />
         </ModalPortal>
       )}
     </div>

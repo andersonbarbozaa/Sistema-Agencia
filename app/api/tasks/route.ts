@@ -100,8 +100,8 @@ export async function GET(request: Request) {
         params.push(user.email, user.email);
       }
     } else {
-      conditions.push("(t.workspace_id = ? OR t.workspace_id IS NULL OR (? = 'ws_default'))");
-      params.push(wsId, wsId);
+      conditions.push("(t.workspace_id = ? OR (t.workspace_id IS NULL AND ? = 'ws_default') OR c.workspace_id = ?)");
+      params.push(wsId, wsId, wsId);
 
       // Private tasks visibility (Plano Equipe Pro)
       if (user.role === 'COLABORADOR') {
