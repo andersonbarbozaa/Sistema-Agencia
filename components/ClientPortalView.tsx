@@ -34,6 +34,8 @@ import {
   User as UserIcon,
   Maximize2,
   Check,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { formatDate, cn, stripHtmlTags } from '@/lib/utils';
 import { useSessionState } from '@/lib/useSessionState';
@@ -651,6 +653,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
   const [selectedWeekAnchor, setSelectedWeekAnchor] = useState<string>(getTodayLocalISO);
   const [monthFilter, setMonthFilter] = useState<string>('todos');
   const [yearFilter, setYearFilter] = useState<string>('todos');
+  const [sortOrder, setSortOrder] = useSessionState<'newest' | 'oldest'>('agencia_client_sort_order', 'newest');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [calendarDateISO, setCalendarDateISO] = useSessionState<string>('agencia_client_calendar_month', new Date().toISOString());
   const calendarDate = new Date(calendarDateISO);
@@ -1080,21 +1083,23 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       return true;
     });
 
-    // Sequência de exibição: do mais novo para o mais antigo
+    // Sequência de exibição: do mais novo para o mais antigo ou inverso
     return filtered.sort((a, b) => {
       const dateA = parseLocalTaskDate(a.delivery_date || a.created_at);
       const dateB = parseLocalTaskDate(b.delivery_date || b.created_at);
       if (!dateA && !dateB) return (a.name || '').localeCompare(b.name || '', 'pt-BR');
       if (!dateA) return 1;
       if (!dateB) return -1;
-      const diff = dateB.getTime() - dateA.getTime();
+      const diff = sortOrder === 'newest' ? dateB.getTime() - dateA.getTime() : dateA.getTime() - dateB.getTime();
       if (diff !== 0) return diff;
       const createdA = a.created_at ? new Date(a.created_at).getTime() : 0;
       const createdB = b.created_at ? new Date(b.created_at).getTime() : 0;
-      if (createdA !== createdB) return createdB - createdA;
+      if (createdA !== createdB) {
+        return sortOrder === 'newest' ? createdB - createdA : createdA - createdB;
+      }
       return (a.name || '').localeCompare(b.name || '', 'pt-BR');
     });
-  }, [tasks, searchQuery, statusFilter, periodFilter, selectedWeekAnchor, monthFilter, yearFilter]);
+  }, [tasks, searchQuery, statusFilter, periodFilter, selectedWeekAnchor, monthFilter, yearFilter, sortOrder]);
 
   const getCategoryTextColor = (hexColor?: string) => {
     if (!hexColor || !hexColor.startsWith('#')) return '#ffffff';
@@ -1746,16 +1751,16 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
           </div>
 
           {periodFilter === 'semana' && (
-            <div className="flex items-center gap-1 bg-blue-50/70 border border-blue-200 rounded-xl px-1.5 py-1">
+            <div className="flex items-center gap-1 bg-slate-900 dark:bg-slate-800 border border-slate-700 rounded-xl px-1.5 py-1 text-white shadow-xs">
               <button
                 type="button"
                 onClick={() => setSelectedWeekAnchor((prev) => shiftWeekAnchor(prev, -1))}
-                className="p-1 rounded-lg hover:bg-white text-blue-700 transition-colors"
+                className="p-1 rounded-lg hover:bg-slate-700 text-slate-200 hover:text-white transition-colors"
                 title="Semana anterior"
               >
                 <ChevronLeft size={14} />
               </button>
-              <span className="px-1.5 font-bold text-blue-800 whitespace-nowrap">
+              <span className="px-1.5 font-bold text-white whitespace-nowrap">
                 {getWeekRange(selectedWeekAnchor).label}
               </span>
               <input
@@ -1763,18 +1768,41 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                 value={selectedWeekAnchor}
                 onChange={(e) => e.target.value && setSelectedWeekAnchor(e.target.value)}
                 title="Escolher uma data para visualizar a semana"
-                className="w-[24px] bg-transparent text-blue-700 cursor-pointer focus:outline-none text-xs"
+                className="w-[24px] bg-transparent text-white cursor-pointer focus:outline-none text-xs [color-scheme:dark]"
               />
               <button
                 type="button"
                 onClick={() => setSelectedWeekAnchor((prev) => shiftWeekAnchor(prev, 1))}
-                className="p-1 rounded-lg hover:bg-white text-blue-700 transition-colors"
+                className="p-1 rounded-lg hover:bg-slate-700 text-slate-200 hover:text-white transition-colors"
                 title="Próxima semana"
               >
                 <ChevronRight size={14} />
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
+            title={
+              sortOrder === 'newest'
+                ? 'Ordenado do mais novo para o mais antigo (clique para inverter)'
+                : 'Ordenado do mais antigo para o mais novo (clique para inverter)'
+            }
+            className="px-2.5 py-1.5 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white border border-slate-700 rounded-xl font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
+          >
+            {sortOrder === 'newest' ? (
+              <>
+                <ArrowDown size={13} className="text-blue-400 shrink-0" />
+                <span>Mais novo → Mais antigo</span>
+              </>
+            ) : (
+              <>
+                <ArrowUp size={13} className="text-blue-400 shrink-0" />
+                <span>Mais antigo → Mais novo</span>
+              </>
+            )}
+          </button>
 
           <div className="flex items-center gap-1.5">
             <Filter size={13} className="text-gray-400" />
