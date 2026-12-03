@@ -36,8 +36,8 @@ export async function GET(request: Request) {
                  COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_name,
                  (SELECT COUNT(*) FROM task_media_links WHERE task_id = t.id) as media_links_count,
                  (SELECT COUNT(*) FROM task_comments WHERE task_id = t.id) as comments_count,
-                 (SELECT url FROM task_media_links WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1) as cover_image_url,
-                 (SELECT media_type FROM task_media_links WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1) as cover_media_type
+                 (SELECT url FROM task_media_links WHERE task_id = t.id ORDER BY CASE WHEN media_type = 'image' THEN 1 WHEN media_type = 'video' THEN 2 ELSE 3 END, created_at DESC LIMIT 1) as cover_image_url,
+                 (SELECT media_type FROM task_media_links WHERE task_id = t.id ORDER BY CASE WHEN media_type = 'image' THEN 1 WHEN media_type = 'video' THEN 2 ELSE 3 END, created_at DESC LIMIT 1) as cover_media_type
           FROM tasks t
           LEFT JOIN task_categories tc ON t.category_id = tc.id
           LEFT JOIN projects p ON t.project_id = p.id

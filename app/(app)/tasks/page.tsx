@@ -34,6 +34,9 @@ import {
   CheckSquare,
   Maximize2,
   SlidersHorizontal,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { Task, TaskMediaLink, TaskComment, TaskStatus, TaskChecklistItem } from '@/types';
 import { formatDate, formatCurrency, cn } from '@/lib/utils';
@@ -128,7 +131,6 @@ function TaskImagePreviewCard({
               src={currentImgUrl}
               alt={media.title || 'Imagem da Tarefa'}
               referrerPolicy="no-referrer"
-              crossOrigin="anonymous"
               onLoad={() => setLoading(false)}
               onError={() => {
                 if (imgAttempt < candidateUrls.length - 1) {
@@ -352,6 +354,28 @@ const DEFAULT_TASK_DISPLAY_FIELDS: TaskDisplayFieldKey[] = [
 ];
 
 const TASK_DISPLAY_STORAGE_KEY = 'agencia_tasks_display_fields_v1';
+const TASK_SORT_STORAGE_KEY = 'agencia_tasks_sort_v1';
+
+type TaskSortColumn = 'tipo' | 'empresa' | 'status' | 'categoria' | 'entrega';
+type TaskSortConfig = { column: TaskSortColumn; direction: 'asc' | 'desc' };
+
+const SORTABLE_TASK_COLUMNS: TaskSortColumn[] = ['tipo', 'empresa', 'status', 'categoria', 'entrega'];
+
+function parseStoredTaskSort(raw: string | null): TaskSortConfig | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      SORTABLE_TASK_COLUMNS.includes(parsed.column) &&
+      (parsed.direction === 'asc' || parsed.direction === 'desc')
+    ) {
+      return { column: parsed.column, direction: parsed.direction };
+    }
+  } catch {}
+  return null;
+}
 
 export default function TasksPage() {
   const searchParams = useSearchParams();
@@ -483,6 +507,63 @@ export default function TasksPage() {
     setFieldsMenuState(null);
     setFieldsSavedToast(true);
     setTimeout(() => setFieldsSavedToast(false), 2200);
+  };
+
+  // Column sorting persisted permanently in localStorage
+  const [sortConfig, setSortConfig] = useState<TaskSortConfig | null>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return parseStoredTaskSort(window.localStorage.getItem(TASK_SORT_STORAGE_KEY));
+      } catch {}
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !currentUser?.id) return;
+    try {
+      const userKey = `${TASK_SORT_STORAGE_KEY}_${currentUser.id}`;
+      const raw = window.localStorage.getItem(userKey) || window.localStorage.getItem(TASK_SORT_STORAGE_KEY);
+      setSortConfig(parseStoredTaskSort(raw));
+    } catch {}
+  }, [currentUser?.id]);
+
+  const handleColumnSortClick = (column: TaskSortColumn) => {
+    let nextSort: TaskSortConfig | null;
+    if (column === 'entrega') {
+      // 1º clique: mais novo -> mais antigo ('desc'); 2º clique: mais antigo -> mais novo ('asc'); 3º clique: padrão (null)
+      if (sortConfig?.column !== 'entrega') {
+        nextSort = { column: 'entrega', direction: 'desc' };
+      } else if (sortConfig.direction === 'desc') {
+        nextSort = { column: 'entrega', direction: 'asc' };
+      } else {
+        nextSort = null;
+      }
+    } else {
+      // Colunas de texto: 1º clique: A-Z ('asc'); 2º clique: Z-A ('desc'); 3º clique: padrão (null)
+      if (sortConfig?.column !== column) {
+        nextSort = { column, direction: 'asc' };
+      } else if (sortConfig.direction === 'asc') {
+        nextSort = { column, direction: 'desc' };
+      } else {
+        nextSort = null;
+      }
+    }
+
+    setSortConfig(nextSort);
+    if (typeof window !== 'undefined') {
+      try {
+        const userKey = currentUser?.id ? `${TASK_SORT_STORAGE_KEY}_${currentUser.id}` : null;
+        if (nextSort) {
+          const serialized = JSON.stringify(nextSort);
+          window.localStorage.setItem(TASK_SORT_STORAGE_KEY, serialized);
+          if (userKey) window.localStorage.setItem(userKey, serialized);
+        } else {
+          window.localStorage.removeItem(TASK_SORT_STORAGE_KEY);
+          if (userKey) window.localStorage.removeItem(userKey);
+        }
+      } catch {}
+    }
   };
 
   const getTaskStageInfo = (task: any): { isPreProd: boolean; label: 'Pré-produção' | 'Produção' } => {
@@ -1643,8 +1724,60 @@ export default function TasksPage() {
     }
   }, [tasks]);
 
-  // Ordenação: Seguir a data de entrega, da mais próxima da data atual para a mais antiga
+  const getSortTextValue = (task: any, column: Exclude<TaskSortColumn, 'entrega'>): string => {
+    switch (column) {
+      case 'tipo':
+        return getTaskStageInfo(task).label;
+      case 'empresa': {
+        const { personName, companyName } = getTaskClientAndCompany(task);
+        return companyName || personName || '';
+      }
+      case 'status':
+        return String(task.status || '').trim();
+      case 'categoria': {
+        const catObj = categories.find((c) => c.id === task.category_id || c.name === task.category_name);
+        return String(task.category_name || catObj?.name || '').trim();
+      }
+    }
+  };
+
+  // Ordenação: customizada por coluna salva ou padrão (data de entrega mais próxima da atual)
   filteredTasks.sort((a, b) => {
+    const compareByName = () => (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' });
+
+    if (sortConfig) {
+      if (sortConfig.column === 'entrega') {
+        const rawDateA = a.delivery_date || (a as any).due_date;
+        const rawDateB = b.delivery_date || (b as any).due_date;
+        if (!rawDateA && !rawDateB) return compareByName();
+        if (!rawDateA) return 1;
+        if (!rawDateB) return -1;
+
+        const timeA = new Date(String(rawDateA).split('T')[0] + 'T00:00:00').getTime();
+        const timeB = new Date(String(rawDateB).split('T')[0] + 'T00:00:00').getTime();
+        if (Number.isNaN(timeA) && Number.isNaN(timeB)) return compareByName();
+        if (Number.isNaN(timeA)) return 1;
+        if (Number.isNaN(timeB)) return -1;
+
+        if (timeA !== timeB) {
+          return sortConfig.direction === 'desc' ? timeB - timeA : timeA - timeB;
+        }
+        return compareByName();
+      }
+
+      const valA = getSortTextValue(a, sortConfig.column);
+      const valB = getSortTextValue(b, sortConfig.column);
+      if (!valA && !valB) return compareByName();
+      if (!valA) return 1;
+      if (!valB) return -1;
+
+      const cmp = valA.localeCompare(valB, 'pt-BR', { sensitivity: 'base' });
+      if (cmp !== 0) {
+        return sortConfig.direction === 'asc' ? cmp : -cmp;
+      }
+      return compareByName();
+    }
+
     const rawDateA = a.delivery_date || (a as any).due_date;
     const rawDateB = b.delivery_date || (b as any).due_date;
 
@@ -2159,14 +2292,71 @@ export default function TasksPage() {
               <thead className="bg-gray-50/90 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-800 text-[11px] font-semibold uppercase tracking-wider h-8">
                 <tr>
                   <th className="py-2 px-3 align-middle min-w-[210px]">Tarefa</th>
-                  {showField('tipo') && <th className="py-2 px-3 align-middle">Tipo</th>}
-                  {showField('cliente') && <th className="py-2 px-3 align-middle">Cliente</th>}
-                  {showField('empresa') && <th className="py-2 px-3 align-middle">Empresa</th>}
-                  {showField('status') && <th className="py-2 px-3 align-middle">Status</th>}
-                  {showField('categoria') && <th className="py-2 px-3 align-middle">Categorias</th>}
-                  {showField('responsaveis') && <th className="py-2 px-3 align-middle">Responsáveis</th>}
-                  {showField('valor') && <th className="py-2 px-3 align-middle">Valor</th>}
-                  {showField('entrega') && <th className="py-2 px-3 align-middle">Entrega</th>}
+                  {(['tipo', 'cliente', 'empresa', 'status', 'categoria', 'responsaveis', 'valor', 'entrega'] as const).map((colKey) => {
+                    const isVisible = showField(colKey);
+                    if (!isVisible) return null;
+
+                    const headerLabels: Record<typeof colKey, string> = {
+                      tipo: 'Tipo',
+                      cliente: 'Cliente',
+                      empresa: 'Empresa',
+                      status: 'Status',
+                      categoria: 'Categorias',
+                      responsaveis: 'Responsáveis',
+                      valor: 'Valor',
+                      entrega: 'Entrega',
+                    };
+
+                    const isSortable = (SORTABLE_TASK_COLUMNS as readonly string[]).includes(colKey);
+                    if (!isSortable) {
+                      return (
+                        <th key={colKey} className="py-2 px-3 align-middle">
+                          {headerLabels[colKey]}
+                        </th>
+                      );
+                    }
+
+                    const sortableCol = colKey as TaskSortColumn;
+                    const isActive = sortConfig?.column === sortableCol;
+                    const dir = isActive ? sortConfig.direction : null;
+                    const tooltip =
+                      sortableCol === 'entrega'
+                        ? dir === 'desc'
+                          ? 'Ordenado: mais novo para mais antigo (clique para inverter)'
+                          : dir === 'asc'
+                          ? 'Ordenado: mais antigo para mais novo (clique para voltar ao padrão)'
+                          : 'Clique para ordenar do mais novo para mais antigo'
+                        : dir === 'asc'
+                        ? 'Ordenado: A-Z (clique para Z-A)'
+                        : dir === 'desc'
+                        ? 'Ordenado: Z-A (clique para voltar ao padrão)'
+                        : 'Clique para ordenar de A-Z';
+
+                    return (
+                      <th
+                        key={colKey}
+                        onClick={() => handleColumnSortClick(sortableCol)}
+                        title={tooltip}
+                        className={cn(
+                          'py-2 px-3 align-middle cursor-pointer select-none transition-colors group',
+                          isActive
+                            ? 'text-indigo-600 dark:text-indigo-400'
+                            : 'hover:text-gray-800 dark:hover:text-gray-200'
+                        )}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <span>{headerLabels[colKey]}</span>
+                          {dir === 'asc' ? (
+                            <ArrowUp size={12} className="shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          ) : dir === 'desc' ? (
+                            <ArrowDown size={12} className="shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          ) : (
+                            <ArrowUpDown size={12} className="shrink-0 text-gray-400/70 group-hover:text-gray-600 dark:group-hover:text-gray-300 transition-colors" />
+                          )}
+                        </span>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">

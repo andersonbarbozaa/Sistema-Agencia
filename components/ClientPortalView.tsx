@@ -155,7 +155,6 @@ function ClientTaskImagePreviewCard({
               src={currentImgUrl}
               alt={media.title || 'Imagem da Tarefa'}
               referrerPolicy="no-referrer"
-              crossOrigin="anonymous"
               onError={() => {
                 if (imgAttempt < candidateUrls.length - 1) {
                   setImgAttempt((prev) => prev + 1);
@@ -388,6 +387,221 @@ function ClientTaskDocumentPreviewCard({ media }: { media: TaskMediaLink }) {
       )}
     </div>
   );
+}
+
+function resolveTaskMediaPreviewInfo(task: any): {
+  imageCandidates: string[];
+  directVideoUrl: string | null;
+  driveFallbackId: string | null;
+  isVideo: boolean;
+  hasAnyMedia: boolean;
+} {
+  const rawList: Array<{ url: string; media_type?: string }> = [];
+  const mediaArr = Array.isArray(task?.media)
+    ? task.media
+    : Array.isArray(task?.media_links)
+    ? task.media_links
+    : [];
+
+  for (const m of mediaArr) {
+    if (m && typeof m.url === 'string' && m.url.trim()) {
+      rawList.push({ url: m.url.trim(), media_type: m.media_type });
+    }
+  }
+
+  if (task?.cover_image_url && typeof task.cover_image_url === 'string' && task.cover_image_url.trim()) {
+    const cov = task.cover_image_url.trim();
+    if (!rawList.some((r) => r.url === cov)) {
+      rawList.push({ url: cov, media_type: task.cover_media_type });
+    }
+  }
+
+  if (rawList.length === 0) {
+    return { imageCandidates: [], directVideoUrl: null, driveFallbackId: null, isVideo: false, hasAnyMedia: false };
+  }
+
+  // Ordenar priorizando imagens, depois vídeos, depois outros
+  const getPriority = (item: { url: string; media_type?: string }) => {
+    const u = item.url.toLowerCase();
+    if (item.media_type === 'image') return 1;
+    if (/\.(jpg|jpeg|png|webp|gif|svg|avif|bmp)(\?.*|#.*)?$/i.test(u) || u.startsWith('data:image') || u.includes('unsplash.com') || u.includes('imgur.com')) return 1;
+    if (item.media_type === 'video') return 2;
+    if (u.includes('youtube.com') || u.includes('youtu.be') || u.includes('vimeo.com') || /\.(mp4|webm|mov|m4v)(\?.*|#.*)?$/i.test(u)) return 2;
+    if (u.includes('drive.google.com') || u.includes('/file/d/')) return item.media_type === 'document' ? 3 : 1;
+    if (item.media_type === 'document' || /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)(\?.*|#.*)?$/i.test(u) || u.includes('docs.google.com') || u.includes('notion.so')) return 4;
+    return 2;
+  };
+
+  const sorted = [...rawList].sort((a, b) => getPriority(a) - getPriority(b));
+  const imageCandidates: string[] = [];
+  let directVideoUrl: string | null = null;
+  let driveFallbackId: string | null = null;
+  let primaryIsVideo = false;
+
+  const pushUnique = (u: string) => {
+    if (u && !imageCandidates.includes(u)) imageCandidates.push(u);
+  };
+
+  sorted.forEach((item, idx) => {
+    const url = item.url;
+    const clean = url.toLowerCase();
+
+    // 1. Google Drive (suporta imagem, vídeo e documento com thumbnail do Drive)
+    const gDriveId = getGoogleDriveFileId(url);
+    if (gDriveId) {
+      if (idx === 0 && (item.media_type === 'video' || clean.includes('video') || /\.(mp4|webm|mov|m4v)/i.test(clean))) {
+        primaryIsVideo = true;
+      }
+      if (!driveFallbackId) driveFallbackId = gDriveId;
+      pushUnique(`https://lh3.googleusercontent.com/d/${gDriveId}`);
+      pushUnique(`https://drive.google.com/thumbnail?id=${gDriveId}&sz=w1600`);
+      pushUnique(`https://drive.google.com/uc?export=view&id=${gDriveId}`);
+      return;
+    }
+
+    // 2. YouTube (watch, youtu.be, shorts, embed, live)
+    const ytMatch = url.match(/(?:youtu\.be\/|(?:[a-zA-Z0-9-]+\.)?youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|shorts\/|live\/|(?:.*[?&]v=)))([\w-]{11})/i);
+    if (ytMatch && ytMatch[1]) {
+      if (idx === 0) primaryIsVideo = true;
+      pushUnique(`https://img.youtube.com/vi/${ytMatch[1]}/maxresdefault.jpg`);
+      pushUnique(`https://img.youtube.com/vi/${ytMatch[1]}/hqdefault.jpg`);
+      return;
+    }
+
+    // 3. Dropbox
+    if (clean.includes('dropbox.com')) {
+      const rawDropbox = url.replace(/[?&]dl=0/, '').replace(/[?&]dl=1/, '');
+      const sep = rawDropbox.includes('?') ? '&' : '?';
+      const directDrop = `${rawDropbox}${sep}raw=1`;
+      if (item.media_type === 'video' || /\.(mp4|webm|mov|m4v)(\?.*|#.*)?$/i.test(clean)) {
+        if (idx === 0) primaryIsVideo = true;
+        if (!directVideoUrl) directVideoUrl = directDrop;
+      } else {
+        pushUnique(directDrop);
+      }
+      return;
+    }
+
+    // 4. Vídeo direto (.mp4, .webm, .mov, .m4v)
+    if (/\.(mp4|webm|mov|m4v)(\?.*|#.*)?$/i.test(clean)) {
+      if (idx === 0) primaryIsVideo = true;
+      if (!directVideoUrl) directVideoUrl = url;
+      return;
+    }
+
+    // 5. Ignorar documentos puros sem imagem (PDF, Google Docs, Notion, Vimeo/TikTok html pages sem thumb direta)
+    const isNonImagePage =
+      item.media_type === 'document' ||
+      /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)(\?.*|#.*)?$/i.test(clean) ||
+      clean.includes('docs.google.com/') ||
+      clean.includes('notion.so') ||
+      clean.includes('vimeo.com/') ||
+      clean.includes('loom.com/') ||
+      clean.includes('tiktok.com/');
+
+    if (isNonImagePage) {
+      if (idx === 0 && (item.media_type === 'video' || clean.includes('vimeo.com') || clean.includes('tiktok.com') || clean.includes('loom.com'))) {
+        primaryIsVideo = true;
+      }
+      return;
+    }
+
+    // 6. Qualquer imagem (com ou sem extensão/query string, Unsplash, Imgur, CDN, R2, S3, data:image, etc.)
+    pushUnique(url);
+  });
+
+  return {
+    imageCandidates,
+    directVideoUrl,
+    driveFallbackId,
+    isVideo: primaryIsVideo,
+    hasAnyMedia: true,
+  };
+}
+
+function ClientTaskCoverMedia({
+  task,
+  imgClassName = 'w-full h-full object-cover',
+  fallback,
+  allowIframeDriveFallback = false,
+  showVideoIndicator = false,
+}: {
+  task: any;
+  imgClassName?: string;
+  fallback: React.ReactNode;
+  allowIframeDriveFallback?: boolean;
+  showVideoIndicator?: boolean;
+}) {
+  const { imageCandidates, directVideoUrl, driveFallbackId, isVideo } = useMemo(
+    () => resolveTaskMediaPreviewInfo(task),
+    [task?.id, task?.cover_image_url, task?.cover_media_type, task?.media, task?.media_links]
+  );
+
+  const candidateKey = imageCandidates.join('|') + '|' + (directVideoUrl || '');
+  const [attempt, setAttempt] = useState(0);
+  const [videoFailed, setVideoFailed] = useState(false);
+
+  useEffect(() => {
+    setAttempt(0);
+    setVideoFailed(false);
+  }, [candidateKey]);
+
+  if (attempt < imageCandidates.length) {
+    return (
+      <>
+        <img
+          src={imageCandidates[attempt]}
+          alt={task?.name || 'Mídia da tarefa'}
+          referrerPolicy="no-referrer"
+          onError={() => setAttempt((prev) => prev + 1)}
+          className={imgClassName}
+          loading="lazy"
+          draggable={false}
+        />
+        {showVideoIndicator && isVideo && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[5]">
+            <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-xs border border-white/30 flex items-center justify-center text-white shadow-lg">
+              <PlayCircle size={24} />
+            </span>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (directVideoUrl && !videoFailed) {
+    return (
+      <>
+        <video
+          src={directVideoUrl}
+          muted
+          playsInline
+          preload="metadata"
+          onError={() => setVideoFailed(true)}
+          className={imgClassName}
+        />
+        {showVideoIndicator && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-[5]">
+            <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-xs border border-white/30 flex items-center justify-center text-white shadow-lg">
+              <PlayCircle size={24} />
+            </span>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (allowIframeDriveFallback && driveFallbackId) {
+    return (
+      <iframe
+        src={`https://drive.google.com/file/d/${driveFallbackId}/preview`}
+        title={task?.name || 'Prévia Google Drive'}
+        className="absolute inset-0 w-full h-full border-0 pointer-events-none bg-black"
+      />
+    );
+  }
+
+  return <>{fallback}</>;
 }
 
 export default function ClientPortalView({ initialTasks = [], user, counts, mode = 'tasks' }: ClientPortalViewProps) {
@@ -1129,7 +1343,6 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
           ) : (
             <div className="divide-y divide-gray-100">
               {upcomingDeliveries.map((task) => {
-                const coverUrl = getTaskCoverUrl(task);
                 const isOverdue = task.delivery_date && task.delivery_date.split('T')[0] < todayStr;
                 const isToday = task.delivery_date && task.delivery_date.split('T')[0] === todayStr;
                 const badge = getStatusBadge(task.status);
@@ -1142,12 +1355,12 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       {/* Thumbnail ou Ícone */}
-                      <div className="w-12 h-12 rounded-xl overflow-hidden bg-gray-100 border border-gray-200 shrink-0 flex items-center justify-center">
-                        {coverUrl ? (
-                          <img src={coverUrl} alt={task.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                        ) : (
-                          <ImageIcon size={18} className="text-gray-400" />
-                        )}
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-gray-100 border border-gray-200 shrink-0 flex items-center justify-center">
+                        <ClientTaskCoverMedia
+                          task={task}
+                          imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          fallback={<ImageIcon size={18} className="text-gray-400" />}
+                        />
                       </div>
 
                       {/* Info */}
@@ -1573,8 +1786,23 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                     )}
                   </div>
 
-                  <div className="font-bold text-xs text-gray-900 dark:text-gray-100 truncate leading-tight flex items-center justify-between gap-1.5">
-                    <span className="truncate">{task.name}</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {(() => {
+                      const prevInfo = resolveTaskMediaPreviewInfo(task);
+                      if (!prevInfo.imageCandidates.length && !prevInfo.directVideoUrl) return null;
+                      return (
+                        <div className="relative w-9 h-9 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 shrink-0 flex items-center justify-center">
+                          <ClientTaskCoverMedia
+                            task={task}
+                            imgClassName="w-full h-full object-cover"
+                            fallback={<ImageIcon size={14} className="text-gray-400" />}
+                          />
+                        </div>
+                      );
+                    })()}
+                    <div className="font-bold text-xs text-gray-900 dark:text-gray-100 truncate leading-tight flex items-center justify-between gap-1.5 min-w-0">
+                      <span className="truncate">{task.name}</span>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1.5 min-w-0 overflow-hidden flex-wrap">
@@ -1652,8 +1880,8 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                       className="transition-colors cursor-pointer h-10 max-h-10 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800 hover:bg-gray-50/80 dark:hover:bg-gray-750"
                     >
                       {/* 1. Tarefa */}
-                      <td className="py-1 px-3 align-middle h-10 max-h-10 overflow-hidden text-ellipsis whitespace-nowrap">
-                        <div className="flex items-center gap-2 min-w-0 h-full">
+                      <td className="py-1.5 px-3 align-middle h-11 overflow-hidden text-ellipsis whitespace-nowrap">
+                        <div className="flex items-center gap-2.5 min-w-0 h-full">
                           <span className={cn(
                             'w-4 h-4 rounded-full flex items-center justify-center shrink-0 shadow-2xs',
                             getAdminStyleStatusDot(task.status)
@@ -1662,6 +1890,20 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                               <Check size={10} strokeWidth={3} className="text-white shrink-0" />
                             )}
                           </span>
+
+                          {(() => {
+                            const prevInfo = resolveTaskMediaPreviewInfo(task);
+                            if (!prevInfo.imageCandidates.length && !prevInfo.directVideoUrl) return null;
+                            return (
+                              <div className="relative w-7 h-7 rounded-md overflow-hidden bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 shrink-0 flex items-center justify-center">
+                                <ClientTaskCoverMedia
+                                  task={task}
+                                  imgClassName="w-full h-full object-cover"
+                                  fallback={<ImageIcon size={12} className="text-gray-400" />}
+                                />
+                              </div>
+                            );
+                          })()}
 
                           <span className="truncate font-medium text-gray-900 dark:text-gray-100 text-xs" title={task.name}>
                             {task.name}
@@ -1807,6 +2049,26 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                           style={{ borderLeft: `4px solid ${catColor}` }}
                           className="p-3.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-xs hover:shadow-md transition-all cursor-pointer select-none group"
                         >
+                          {(() => {
+                            const prevInfo = resolveTaskMediaPreviewInfo(task);
+                            if (!prevInfo.imageCandidates.length && !prevInfo.directVideoUrl && !prevInfo.driveFallbackId) return null;
+                            return (
+                              <div className="relative w-full aspect-[16/10] rounded-lg overflow-hidden mb-2.5 bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-center justify-center">
+                                <ClientTaskCoverMedia
+                                  task={task}
+                                  imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  allowIframeDriveFallback={true}
+                                  showVideoIndicator={true}
+                                  fallback={
+                                    <div className="w-full h-full flex items-center justify-center bg-gray-100 dark:bg-gray-800 text-gray-400">
+                                      <ImageIcon size={22} />
+                                    </div>
+                                  }
+                                />
+                              </div>
+                            );
+                          })()}
+
                           <div className="flex items-center justify-between gap-1 mb-1.5 flex-wrap">
                             <span
                               className="text-[10px] font-semibold px-2 py-0.5 rounded-md text-white"
@@ -1883,7 +2145,6 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredTasks.map((task) => {
             const badge = getStatusBadge(task.status);
-            const coverUrl = getTaskCoverUrl(task);
             const s = (task.status || '').toLowerCase();
             const isPreProd = s.includes('pré-produ') || s.includes('pre-produ') || s.includes('pré produ') || s.includes('pre produ');
             const isAwaitingApproval = isPreProd || (s.includes('aprova') && !s.includes('aprovad') && !s.includes('conclu') && !s.includes('altera'));
@@ -1898,26 +2159,26 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                   isAwaitingApproval ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-gray-200 dark:border-slate-800'
                 )}
               >
-                {/* Imagem do Post (Inserida por link na tarefa) */}
-                {coverUrl ? (
-                  <img
-                    src={coverUrl}
-                    alt={task.name}
-                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                ) : (
-                  <div
-                    className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-6 text-center"
-                    style={{
-                      background: `linear-gradient(135deg, ${task.category_color || '#1e3a8a'} 0%, #0b1329 100%)`,
-                    }}
-                  >
-                    <ImageIcon size={48} className="text-white/40 mb-3" />
-                    <span className="text-xs font-bold text-white/70 uppercase tracking-widest">
-                      {task.category_name || 'Arte do Post'}
-                    </span>
-                  </div>
-                )}
+                {/* Imagem ou Vídeo de Mídia Anexada na Tarefa */}
+                <ClientTaskCoverMedia
+                  task={task}
+                  imgClassName="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  allowIframeDriveFallback={true}
+                  showVideoIndicator={true}
+                  fallback={
+                    <div
+                      className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-6 text-center"
+                      style={{
+                        background: `linear-gradient(135deg, ${task.category_color || '#1e3a8a'} 0%, #0b1329 100%)`,
+                      }}
+                    >
+                      <ImageIcon size={48} className="text-white/40 mb-3" />
+                      <span className="text-xs font-bold text-white/70 uppercase tracking-widest">
+                        {task.category_name || 'Arte do Post'}
+                      </span>
+                    </div>
+                  }
+                />
 
                 {/* TOPO: Degradê Azul Marinho com Nome da Tarefa */}
                 <div className="relative z-10 p-4 pt-5 bg-gradient-to-b from-[#0b1329]/95 via-[#0b1329]/75 to-transparent space-y-1.5 pointer-events-none">
