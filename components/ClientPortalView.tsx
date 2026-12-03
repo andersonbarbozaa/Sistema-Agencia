@@ -392,6 +392,7 @@ function ClientTaskDocumentPreviewCard({ media }: { media: TaskMediaLink }) {
 function resolveTaskMediaPreviewInfo(task: any): {
   imageCandidates: string[];
   directVideoUrl: string | null;
+  embedVideoUrl: string | null;
   driveFallbackId: string | null;
   isVideo: boolean;
   hasAnyMedia: boolean;
@@ -417,7 +418,7 @@ function resolveTaskMediaPreviewInfo(task: any): {
   }
 
   if (rawList.length === 0) {
-    return { imageCandidates: [], directVideoUrl: null, driveFallbackId: null, isVideo: false, hasAnyMedia: false };
+    return { imageCandidates: [], directVideoUrl: null, embedVideoUrl: null, driveFallbackId: null, isVideo: false, hasAnyMedia: false };
   }
 
   // Ordenar priorizando imagens, depois vídeos, depois outros
@@ -426,7 +427,7 @@ function resolveTaskMediaPreviewInfo(task: any): {
     if (item.media_type === 'image') return 1;
     if (/\.(jpg|jpeg|png|webp|gif|svg|avif|bmp)(\?.*|#.*)?$/i.test(u) || u.startsWith('data:image') || u.includes('unsplash.com') || u.includes('imgur.com')) return 1;
     if (item.media_type === 'video') return 2;
-    if (u.includes('youtube.com') || u.includes('youtu.be') || u.includes('vimeo.com') || /\.(mp4|webm|mov|m4v)(\?.*|#.*)?$/i.test(u)) return 2;
+    if (u.includes('youtube.com') || u.includes('youtu.be') || u.includes('vimeo.com') || u.includes('tiktok.com') || u.includes('instagram.com') || u.includes('loom.com') || /\.(mp4|webm|mov|m4v)(\?.*|#.*)?$/i.test(u)) return 2;
     if (u.includes('drive.google.com') || u.includes('/file/d/')) return item.media_type === 'document' ? 3 : 1;
     if (item.media_type === 'document' || /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)(\?.*|#.*)?$/i.test(u) || u.includes('docs.google.com') || u.includes('notion.so')) return 4;
     return 2;
@@ -435,6 +436,7 @@ function resolveTaskMediaPreviewInfo(task: any): {
   const sorted = [...rawList].sort((a, b) => getPriority(a) - getPriority(b));
   const imageCandidates: string[] = [];
   let directVideoUrl: string | null = null;
+  let embedVideoUrl: string | null = null;
   let driveFallbackId: string | null = null;
   let primaryIsVideo = false;
 
@@ -465,6 +467,9 @@ function resolveTaskMediaPreviewInfo(task: any): {
       if (idx === 0) primaryIsVideo = true;
       pushUnique(`https://img.youtube.com/vi/${ytMatch[1]}/maxresdefault.jpg`);
       pushUnique(`https://img.youtube.com/vi/${ytMatch[1]}/hqdefault.jpg`);
+      if (!embedVideoUrl) {
+        embedVideoUrl = `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=0&rel=0`;
+      }
       return;
     }
 
@@ -482,37 +487,49 @@ function resolveTaskMediaPreviewInfo(task: any): {
       return;
     }
 
-    // 4. Vídeo direto (.mp4, .webm, .mov, .m4v)
-    if (/\.(mp4|webm|mov|m4v)(\?.*|#.*)?$/i.test(clean)) {
+    // 4. Plataformas de vídeo/embed (Vimeo, TikTok, Loom, Instagram)
+    if (
+      clean.includes('vimeo.com/') ||
+      clean.includes('loom.com/') ||
+      clean.includes('tiktok.com/') ||
+      clean.includes('instagram.com/')
+    ) {
+      if (idx === 0) primaryIsVideo = true;
+      if (!embedVideoUrl) {
+        const emb = getEmbedInfo(url, 'video');
+        if (emb.canEmbed && emb.isIframe && emb.embedUrl) {
+          embedVideoUrl = emb.embedUrl;
+        }
+      }
+      return;
+    }
+
+    // 5. Vídeo direto (.mp4, .webm, .mov, .m4v ou media_type === 'video' sem extensão)
+    if (item.media_type === 'video' || /\.(mp4|webm|mov|m4v)(\?.*|#.*)?$/i.test(clean)) {
       if (idx === 0) primaryIsVideo = true;
       if (!directVideoUrl) directVideoUrl = url;
       return;
     }
 
-    // 5. Ignorar documentos puros sem imagem (PDF, Google Docs, Notion, Vimeo/TikTok html pages sem thumb direta)
+    // 6. Ignorar documentos puros sem imagem (PDF, Google Docs, Notion)
     const isNonImagePage =
       item.media_type === 'document' ||
       /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)(\?.*|#.*)?$/i.test(clean) ||
       clean.includes('docs.google.com/') ||
-      clean.includes('notion.so') ||
-      clean.includes('vimeo.com/') ||
-      clean.includes('loom.com/') ||
-      clean.includes('tiktok.com/');
+      clean.includes('notion.so');
 
     if (isNonImagePage) {
-      if (idx === 0 && (item.media_type === 'video' || clean.includes('vimeo.com') || clean.includes('tiktok.com') || clean.includes('loom.com'))) {
-        primaryIsVideo = true;
-      }
       return;
     }
 
-    // 6. Qualquer imagem (com ou sem extensão/query string, Unsplash, Imgur, CDN, R2, S3, data:image, etc.)
+    // 7. Qualquer imagem (com ou sem extensão/query string, Unsplash, Imgur, CDN, R2, S3, data:image, etc.)
     pushUnique(url);
   });
 
   return {
     imageCandidates,
     directVideoUrl,
+    embedVideoUrl,
     driveFallbackId,
     isVideo: primaryIsVideo,
     hasAnyMedia: true,
@@ -532,12 +549,12 @@ function ClientTaskCoverMedia({
   allowIframeDriveFallback?: boolean;
   showVideoIndicator?: boolean;
 }) {
-  const { imageCandidates, directVideoUrl, driveFallbackId, isVideo } = useMemo(
+  const { imageCandidates, directVideoUrl, embedVideoUrl, driveFallbackId, isVideo } = useMemo(
     () => resolveTaskMediaPreviewInfo(task),
     [task?.id, task?.cover_image_url, task?.cover_media_type, task?.media, task?.media_links]
   );
 
-  const candidateKey = imageCandidates.join('|') + '|' + (directVideoUrl || '');
+  const candidateKey = imageCandidates.join('|') + '|' + (directVideoUrl || '') + '|' + (embedVideoUrl || '');
   const [attempt, setAttempt] = useState(0);
   const [videoFailed, setVideoFailed] = useState(false);
 
@@ -570,13 +587,16 @@ function ClientTaskCoverMedia({
   }
 
   if (directVideoUrl && !videoFailed) {
+    const videoSrc = directVideoUrl.includes('#') ? directVideoUrl : `${directVideoUrl}#t=0.1`;
     return (
       <>
         <video
-          src={directVideoUrl}
+          src={videoSrc}
+          autoPlay
+          loop
           muted
           playsInline
-          preload="metadata"
+          preload="auto"
           onError={() => setVideoFailed(true)}
           className={imgClassName}
         />
@@ -588,6 +608,17 @@ function ClientTaskCoverMedia({
           </div>
         )}
       </>
+    );
+  }
+
+  if (allowIframeDriveFallback && embedVideoUrl) {
+    return (
+      <iframe
+        src={embedVideoUrl}
+        title={task?.name || 'Prévia de Vídeo'}
+        className="absolute inset-0 w-full h-full border-0 pointer-events-none bg-black"
+        allow="autoplay; encrypted-media"
+      />
     );
   }
 
@@ -605,10 +636,19 @@ function ClientTaskCoverMedia({
 }
 
 export default function ClientPortalView({ initialTasks = [], user, counts, mode = 'tasks' }: ClientPortalViewProps) {
+  const getTodayLocalISO = () => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+
   const [tasks, setTasks] = useState<any[]>(initialTasks);
   const [viewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'feed'>('agencia_client_view_mode', 'list');
   const [statusFilter, setStatusFilter] = useState<string>('todos');
   const [periodFilter, setPeriodFilter] = useState<'todos' | 'semana' | 'mes'>('todos');
+  const [selectedWeekAnchor, setSelectedWeekAnchor] = useState<string>(getTodayLocalISO);
   const [monthFilter, setMonthFilter] = useState<string>('todos');
   const [yearFilter, setYearFilter] = useState<string>('todos');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -948,26 +988,55 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
     }
   };
 
-  // Derived filtered tasks
+  const parseLocalTaskDate = (dateStr?: string | null): Date | null => {
+    if (!dateStr) return null;
+    const clean = String(dateStr).trim().split('T')[0].split(' ')[0];
+    const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (match) {
+      return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+    const parsed = new Date(dateStr);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  };
+
+  const getWeekRange = (anchorISO: string) => {
+    const base = parseLocalTaskDate(anchorISO) || new Date();
+    const start = new Date(base.getFullYear(), base.getMonth(), base.getDate() - base.getDay(), 0, 0, 0, 0);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
+    const fmt = (d: Date) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return { start, end, label: `${fmt(start)} - ${fmt(end)}` };
+  };
+
+  const shiftWeekAnchor = (anchorISO: string, deltaWeeks: number): string => {
+    const base = parseLocalTaskDate(anchorISO) || new Date();
+    const shifted = new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaWeeks * 7);
+    return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, '0')}-${String(shifted.getDate()).padStart(2, '0')}`;
+  };
+
+  const availableYears = useMemo(() => {
+    const years = new Set<string>(['2024', '2025', '2026', '2027', String(new Date().getFullYear())]);
+    for (const t of tasks) {
+      const d = parseLocalTaskDate(t.delivery_date || t.created_at);
+      if (d) years.add(String(d.getFullYear()));
+    }
+    return Array.from(years).sort((a, b) => Number(b) - Number(a));
+  }, [tasks]);
+
+  // Derived filtered tasks (ordenado do mais novo para o mais antigo)
   const filteredTasks = useMemo(() => {
-    return tasks.filter((task) => {
-      // Period Filter (Semana, Mês)
-      if (periodFilter === 'semana') {
-        if (!task.delivery_date) return false;
-        const d = new Date(task.delivery_date);
-        const now = new Date();
-        const startOfWeek = new Date(now);
-        startOfWeek.setDate(now.getDate() - now.getDay());
-        startOfWeek.setHours(0, 0, 0, 0);
-        const endOfWeek = new Date(startOfWeek);
-        endOfWeek.setDate(startOfWeek.getDate() + 6);
-        endOfWeek.setHours(23, 59, 59, 999);
-        if (d < startOfWeek || d > endOfWeek) return false;
+    const weekRange = periodFilter === 'semana' ? getWeekRange(selectedWeekAnchor) : null;
+
+    const filtered = tasks.filter((task) => {
+      // Period Filter (Semana escolhida ou Mês escolhido)
+      if (periodFilter === 'semana' && weekRange) {
+        const d = parseLocalTaskDate(task.delivery_date || task.created_at);
+        if (!d || d < weekRange.start || d > weekRange.end) return false;
       } else if (periodFilter === 'mes') {
-        if (!task.delivery_date) return false;
-        const d = new Date(task.delivery_date);
-        const now = new Date();
-        if (d.getMonth() !== now.getMonth() || d.getFullYear() !== now.getFullYear()) {
+        const d = parseLocalTaskDate(task.delivery_date || task.created_at);
+        if (!d) return false;
+        const targetMonth = monthFilter !== 'todos' ? Number(monthFilter) - 1 : new Date().getMonth();
+        const targetYear = yearFilter !== 'todos' ? Number(yearFilter) : new Date().getFullYear();
+        if (d.getMonth() !== targetMonth || d.getFullYear() !== targetYear) {
           return false;
         }
       }
@@ -994,10 +1063,10 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
         if (statusFilter === 'concluidas' && !s.includes('conclu') && !s.includes('finaliz') && !s.includes('aprovad')) return false;
       }
 
-      // 3. Month & Year Filter (based on delivery_date or created_at)
-      const dateStr = task.delivery_date || task.created_at;
-      if (dateStr) {
-        const d = new Date(dateStr);
+      // 3. Month & Year Filter (quando periodFilter === 'todos')
+      if (periodFilter === 'todos' && (monthFilter !== 'todos' || yearFilter !== 'todos')) {
+        const d = parseLocalTaskDate(task.delivery_date || task.created_at);
+        if (!d) return false;
         if (monthFilter !== 'todos') {
           const taskMonth = String(d.getMonth() + 1).padStart(2, '0');
           if (taskMonth !== monthFilter) return false;
@@ -1006,13 +1075,26 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
           const taskYear = String(d.getFullYear());
           if (taskYear !== yearFilter) return false;
         }
-      } else if (monthFilter !== 'todos' || yearFilter !== 'todos') {
-        return false;
       }
 
       return true;
     });
-  }, [tasks, searchQuery, statusFilter, periodFilter, monthFilter, yearFilter]);
+
+    // Sequência de exibição: do mais novo para o mais antigo
+    return filtered.sort((a, b) => {
+      const dateA = parseLocalTaskDate(a.delivery_date || a.created_at);
+      const dateB = parseLocalTaskDate(b.delivery_date || b.created_at);
+      if (!dateA && !dateB) return (a.name || '').localeCompare(b.name || '', 'pt-BR');
+      if (!dateA) return 1;
+      if (!dateB) return -1;
+      const diff = dateB.getTime() - dateA.getTime();
+      if (diff !== 0) return diff;
+      const createdA = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const createdB = b.created_at ? new Date(b.created_at).getTime() : 0;
+      if (createdA !== createdB) return createdB - createdA;
+      return (a.name || '').localeCompare(b.name || '', 'pt-BR');
+    });
+  }, [tasks, searchQuery, statusFilter, periodFilter, selectedWeekAnchor, monthFilter, yearFilter]);
 
   const getCategoryTextColor = (hexColor?: string) => {
     if (!hexColor || !hexColor.startsWith('#')) return '#ffffff';
@@ -1638,22 +1720,61 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
           </div>
         </div>
 
-        {/* Dropdown Filters: Status, Mês, Ano */}
+        {/* Dropdown Filters: Período (Semana / Mês), Status, Mês, Ano */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 text-xs">
-          {/* Filtro Período: Semana, Mês */}
+          {/* Filtro Período: Semana ou Mês */}
           <div className="flex items-center gap-1.5">
             <Calendar size={13} className="text-gray-400" />
             <span className="text-gray-500 font-semibold">Período:</span>
             <select
               value={periodFilter}
-              onChange={(e) => setPeriodFilter(e.target.value as any)}
+              onChange={(e) => {
+                const val = e.target.value as 'todos' | 'semana' | 'mes';
+                setPeriodFilter(val);
+                if (val === 'mes') {
+                  const now = new Date();
+                  if (monthFilter === 'todos') setMonthFilter(String(now.getMonth() + 1).padStart(2, '0'));
+                  if (yearFilter === 'todos') setYearFilter(String(now.getFullYear()));
+                }
+              }}
               className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="todos">Todos os períodos</option>
-              <option value="semana">Esta Semana</option>
-              <option value="mes">Este Mês</option>
+              <option value="semana">Por Semana</option>
+              <option value="mes">Por Mês</option>
             </select>
           </div>
+
+          {periodFilter === 'semana' && (
+            <div className="flex items-center gap-1 bg-blue-50/70 border border-blue-200 rounded-xl px-1.5 py-1">
+              <button
+                type="button"
+                onClick={() => setSelectedWeekAnchor((prev) => shiftWeekAnchor(prev, -1))}
+                className="p-1 rounded-lg hover:bg-white text-blue-700 transition-colors"
+                title="Semana anterior"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span className="px-1.5 font-bold text-blue-800 whitespace-nowrap">
+                {getWeekRange(selectedWeekAnchor).label}
+              </span>
+              <input
+                type="date"
+                value={selectedWeekAnchor}
+                onChange={(e) => e.target.value && setSelectedWeekAnchor(e.target.value)}
+                title="Escolher uma data para visualizar a semana"
+                className="w-[24px] bg-transparent text-blue-700 cursor-pointer focus:outline-none text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setSelectedWeekAnchor((prev) => shiftWeekAnchor(prev, 1))}
+                className="p-1 rounded-lg hover:bg-white text-blue-700 transition-colors"
+                title="Próxima semana"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5">
             <Filter size={13} className="text-gray-400" />
@@ -1674,48 +1795,53 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-500 font-semibold">Mês:</span>
-            <select
-              value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="todos">Todos os meses</option>
-              <option value="01">Janeiro</option>
-              <option value="02">Fevereiro</option>
-              <option value="03">Março</option>
-              <option value="04">Abril</option>
-              <option value="05">Maio</option>
-              <option value="06">Junho</option>
-              <option value="07">Julho</option>
-              <option value="08">Agosto</option>
-              <option value="09">Setembro</option>
-              <option value="10">Outubro</option>
-              <option value="11">Novembro</option>
-              <option value="12">Dezembro</option>
-            </select>
-          </div>
+          {periodFilter !== 'semana' && (
+            <>
+              <div className="flex items-center gap-1.5">
+                <span className="text-gray-500 font-semibold">Mês:</span>
+                <select
+                  value={monthFilter}
+                  onChange={(e) => setMonthFilter(e.target.value)}
+                  className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="todos">Todos os meses</option>
+                  <option value="01">Janeiro</option>
+                  <option value="02">Fevereiro</option>
+                  <option value="03">Março</option>
+                  <option value="04">Abril</option>
+                  <option value="05">Maio</option>
+                  <option value="06">Junho</option>
+                  <option value="07">Julho</option>
+                  <option value="08">Agosto</option>
+                  <option value="09">Setembro</option>
+                  <option value="10">Outubro</option>
+                  <option value="11">Novembro</option>
+                  <option value="12">Dezembro</option>
+                </select>
+              </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-500 font-semibold">Ano:</span>
-            <select
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="todos">Todos os anos</option>
-              <option value="2026">2026</option>
-              <option value="2025">2025</option>
-              <option value="2024">2024</option>
-            </select>
-          </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-gray-500 font-semibold">Ano:</span>
+                <select
+                  value={yearFilter}
+                  onChange={(e) => setYearFilter(e.target.value)}
+                  className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="todos">Todos os anos</option>
+                  {availableYears.map((yr) => (
+                    <option key={yr} value={yr}>{yr}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
 
           {(statusFilter !== 'todos' || periodFilter !== 'todos' || monthFilter !== 'todos' || yearFilter !== 'todos' || searchQuery) && (
             <button
               onClick={() => {
                 setStatusFilter('todos');
                 setPeriodFilter('todos');
+                setSelectedWeekAnchor(getTodayLocalISO());
                 setMonthFilter('todos');
                 setYearFilter('todos');
                 setSearchQuery('');
