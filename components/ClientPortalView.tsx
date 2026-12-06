@@ -39,7 +39,7 @@ import {
 } from 'lucide-react';
 import { formatDate, cn, stripHtmlTags } from '@/lib/utils';
 import { useSessionState } from '@/lib/useSessionState';
-import { detectMediaType, getGoogleDriveFileId, getEmbedInfo } from '@/lib/media';
+import { detectMediaType, getGoogleDriveFileId, getDropboxDirectUrl, getEmbedInfo } from '@/lib/media';
 import { TaskMediaLink } from '@/types';
 import ModalPortal from '@/components/ModalPortal';
 import MediaViewer from '@/components/MediaViewer';
@@ -84,6 +84,7 @@ function ClientTaskImagePreviewCard({
   onExpand: () => void;
 }) {
   const gDriveId = getGoogleDriveFileId(media.url);
+  const dropboxDirectUrl = getDropboxDirectUrl(media.url);
   const [imgAttempt, setImgAttempt] = useState(0);
 
   useEffect(() => {
@@ -96,7 +97,9 @@ function ClientTaskImagePreviewCard({
         `https://drive.google.com/thumbnail?id=${gDriveId}&sz=w2500`,
         `https://drive.google.com/uc?export=view&id=${gDriveId}`,
       ]
-    : [media.url];
+    : dropboxDirectUrl
+      ? [dropboxDirectUrl]
+      : [media.url];
 
   const currentImgUrl = candidateUrls[imgAttempt];
   const useIframeFallback = gDriveId && imgAttempt >= candidateUrls.length;
@@ -476,10 +479,8 @@ function resolveTaskMediaPreviewInfo(task: any): {
     }
 
     // 3. Dropbox
-    if (clean.includes('dropbox.com')) {
-      const rawDropbox = url.replace(/[?&]dl=0/, '').replace(/[?&]dl=1/, '');
-      const sep = rawDropbox.includes('?') ? '&' : '?';
-      const directDrop = `${rawDropbox}${sep}raw=1`;
+    const directDrop = getDropboxDirectUrl(url);
+    if (directDrop) {
       if (item.media_type === 'video' || /\.(mp4|webm|mov|m4v)(\?.*|#.*)?$/i.test(clean)) {
         if (idx === 0) primaryIsVideo = true;
         if (!directVideoUrl) directVideoUrl = directDrop;
@@ -2435,6 +2436,12 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
           }
 
           if (cleanUrl.includes('drive.google.com') || cleanUrl.includes('/file/d/')) {
+            if (cleanUrl.includes('video') || /\.(mp4|webm|mov|avi|mkv|m4v)/i.test(cleanUrl)) return 'video';
+            if (/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)/i.test(cleanUrl)) return 'document';
+            return 'image';
+          }
+
+          if (cleanUrl.includes('dropbox.com') || cleanUrl.includes('dropboxusercontent.com')) {
             if (cleanUrl.includes('video') || /\.(mp4|webm|mov|avi|mkv|m4v)/i.test(cleanUrl)) return 'video';
             if (/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)/i.test(cleanUrl)) return 'document';
             return 'image';

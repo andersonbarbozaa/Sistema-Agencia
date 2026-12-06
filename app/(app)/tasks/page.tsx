@@ -41,7 +41,7 @@ import {
 import { Task, TaskMediaLink, TaskComment, TaskStatus, TaskChecklistItem } from '@/types';
 import { formatDate, formatCurrency, cn } from '@/lib/utils';
 import { useSessionState } from '@/lib/useSessionState';
-import { detectMediaType, getGoogleDriveFileId, getEmbedInfo } from '@/lib/media';
+import { detectMediaType, getGoogleDriveFileId, getDropboxDirectUrl, getEmbedInfo } from '@/lib/media';
 import MediaViewer from '@/components/MediaViewer';
 import TaskTimeTracker from '@/components/TaskTimeTracker';
 import RichTextEditor from '@/components/RichTextEditor';
@@ -55,6 +55,7 @@ function TaskImagePreviewCard({
   onExpand: () => void;
 }) {
   const gDriveId = getGoogleDriveFileId(media.url);
+  const dropboxDirectUrl = getDropboxDirectUrl(media.url);
   const [loading, setLoading] = useState(true);
   const [imgAttempt, setImgAttempt] = useState(0);
 
@@ -70,7 +71,9 @@ function TaskImagePreviewCard({
         `https://drive.google.com/thumbnail?id=${gDriveId}&sz=w2500`,
         `https://drive.google.com/uc?export=view&id=${gDriveId}`,
       ]
-    : [media.url];
+    : dropboxDirectUrl
+      ? [dropboxDirectUrl]
+      : [media.url];
 
   const currentImgUrl = candidateUrls[imgAttempt];
   const useIframeFallback = gDriveId && imgAttempt >= candidateUrls.length;
@@ -3353,6 +3356,13 @@ export default function TasksPage() {
             return 'image';
           }
 
+          // 6. Dropbox
+          if (cleanUrl.includes('dropbox.com') || cleanUrl.includes('dropboxusercontent.com')) {
+            if (cleanUrl.includes('video') || /\.(mp4|webm|mov|avi|mkv|m4v)/i.test(cleanUrl)) return 'video';
+            if (/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)/i.test(cleanUrl)) return 'document';
+            return 'image';
+          }
+
           return 'document';
         };
 
@@ -5072,10 +5082,11 @@ export default function TasksPage() {
                               const isVid = detected === 'video';
                               const isImg = detected === 'image';
                               const gDriveId = getGoogleDriveFileId(med.url);
+                              const dropboxDirectUrl = getDropboxDirectUrl(med.url);
                               const thumbUrl = isImg
                                 ? gDriveId
                                   ? `https://lh3.googleusercontent.com/d/${gDriveId}`
-                                  : med.url
+                                  : dropboxDirectUrl || med.url
                                 : null;
 
                               return (

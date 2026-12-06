@@ -46,7 +46,43 @@ export function detectMediaType(url: string): MediaType {
     return 'document';
   }
 
+  // Dropbox files without explicit extension in URL: default to image unless video
+  if (cleanUrl.includes('dropbox.com') || cleanUrl.includes('dropboxusercontent.com')) {
+    if (/\.(mp4|webm|mov|avi|mkv|m4v)(\?.*)?$/i.test(cleanUrl) || cleanUrl.includes('video')) {
+      return 'video';
+    }
+    return 'image';
+  }
+
   return 'other';
+}
+
+export function getDropboxDirectUrl(url: string): string | null {
+  if (!url) return null;
+  const cleanUrl = url.trim();
+  const lower = cleanUrl.toLowerCase();
+  if (!lower.includes('dropbox.com') && !lower.includes('dropboxusercontent.com')) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(cleanUrl);
+    if (parsed.hostname.toLowerCase().includes('dropboxusercontent.com')) {
+      return parsed.toString();
+    }
+    parsed.searchParams.delete('dl');
+    parsed.searchParams.set('raw', '1');
+    return parsed.toString();
+  } catch {
+    const withoutDl = cleanUrl
+      .replace(/([?&])dl=[01](&|$)/gi, (_, prefix, suffix) => (suffix === '&' ? prefix : ''))
+      .replace(/[?&]$/, '');
+    if (/[?&]raw=1(?:&|$)/i.test(withoutDl)) {
+      return withoutDl;
+    }
+    const sep = withoutDl.includes('?') ? '&' : '?';
+    return `${withoutDl}${sep}raw=1`;
+  }
 }
 
 export function getGoogleDriveFileId(url: string): string | null {
@@ -98,11 +134,17 @@ export function getEmbedInfo(url: string, mediaType: MediaType): {
   }
 
   // Dropbox direct streaming
-  if (cleanUrl.includes('dropbox.com')) {
-    const rawDropbox = cleanUrl.replace(/[?&]dl=0/, '').replace(/[?&]dl=1/, '');
-    const sep = rawDropbox.includes('?') ? '&' : '?';
+  const dropboxDirectUrl = getDropboxDirectUrl(cleanUrl);
+  if (dropboxDirectUrl) {
+    if (mediaType === 'document' || /\.pdf(\?.*)?$/i.test(cleanUrl)) {
+      return {
+        embedUrl: dropboxDirectUrl,
+        isIframe: true,
+        canEmbed: true,
+      };
+    }
     return {
-      embedUrl: `${rawDropbox}${sep}raw=1`,
+      embedUrl: dropboxDirectUrl,
       isIframe: false,
       canEmbed: true,
     };

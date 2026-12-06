@@ -15,7 +15,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { TaskMediaLink } from '@/types';
-import { getEmbedInfo, getGoogleDriveFileId } from '@/lib/media';
+import { detectMediaType, getEmbedInfo, getGoogleDriveFileId } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
 interface MediaViewerProps {
@@ -63,8 +63,11 @@ export default function MediaViewer({
   const currentMedia = mediaList[currentIndex] || mediaList[0];
   const { embedUrl, isIframe, canEmbed } = getEmbedInfo(currentMedia.url, currentMedia.media_type);
   const isGDrive = Boolean(getGoogleDriveFileId(currentMedia.url));
-  const isVideo = currentMedia.media_type === 'video' || (isGDrive && (/\.(mp4|webm|mov|avi|mkv|m4v)(\?.*)?$/i.test(currentMedia.url) || currentMedia.url.toLowerCase().includes('video')));
-  const isImage = currentMedia.media_type === 'image' || (isGDrive && !isVideo);
+  const detectedType = currentMedia.media_type && currentMedia.media_type !== 'other'
+    ? currentMedia.media_type
+    : detectMediaType(currentMedia.url);
+  const isVideo = detectedType === 'video' || (isGDrive && (/\.(mp4|webm|mov|avi|mkv|m4v)(\?.*)?$/i.test(currentMedia.url) || currentMedia.url.toLowerCase().includes('video')));
+  const isImage = detectedType === 'image' || (isGDrive && !isVideo);
 
   const cleanUrl = (currentMedia.url || '').toLowerCase();
   const titleClean = (currentMedia.title || '').toLowerCase();
