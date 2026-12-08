@@ -2,44 +2,29 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import ThemeSynchronizer from '@/components/ThemeSynchronizer';
-import { getDb } from '@/lib/db';
-import { getSessionUser } from '@/lib/auth';
+import { getWorkspaceBrand } from '@/lib/workspace-brand';
 
 const inter = Inter({ subsets: ['latin'] });
 
 export async function generateMetadata(): Promise<Metadata> {
-  let companyName = 'Sistema de Gestão';
-  let companyDesc = 'Sistema de gerenciamento para agência audiovisual e criativa';
-  try {
-    const user = await getSessionUser();
-    if (user?.workspace_name) {
-      companyName = user.workspace_name;
-      if (user.workspace_description) companyDesc = user.workspace_description;
-    } else {
-      const db = getDb();
-      const ws = await db
-        .prepare("SELECT name, description FROM workspaces WHERE id = 'ws_default' LIMIT 1")
-        .first<{ name: string; description?: string | null }>()
-        .catch(() => null);
-      if (ws?.name) {
-        companyName = ws.name;
-        if (ws.description) companyDesc = ws.description;
-      } else {
-        const anyWs = await db
-          .prepare('SELECT name, description FROM workspaces ORDER BY updated_at DESC, created_at ASC LIMIT 1')
-          .first<{ name: string; description?: string | null }>()
-          .catch(() => null);
-        if (anyWs?.name) {
-          companyName = anyWs.name;
-          if (anyWs.description) companyDesc = anyWs.description;
-        }
-      }
-    }
-  } catch {}
+  const brand = await getWorkspaceBrand();
+  const versionParam = encodeURIComponent(brand.iconVersion);
+  const iconUrl = `/api/app-icon?v=${versionParam}`;
 
   return {
-    title: companyName,
-    description: companyDesc,
+    title: brand.name,
+    description: brand.description,
+    manifest: `/api/manifest?v=${versionParam}`,
+    icons: {
+      icon: [{ url: iconUrl }],
+      shortcut: [{ url: iconUrl }],
+      apple: [{ url: `/api/app-icon?size=180&v=${versionParam}`, sizes: '180x180' }],
+    },
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: 'black-translucent',
+      title: brand.name,
+    },
   };
 }
 
@@ -51,7 +36,6 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" suppressHydrationWarning>
       <head>
-        <link rel="manifest" href="/manifest.json" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

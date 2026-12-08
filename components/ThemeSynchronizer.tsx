@@ -89,6 +89,29 @@ export default function ThemeSynchronizer() {
       }
     };
 
+    const handleWorkspaceUpdated = (e: Event) => {
+      try {
+        const customEvt = e as CustomEvent;
+        const v = Date.now();
+        const iconHref = `/api/app-icon?v=${v}`;
+        const appleHref = `/api/app-icon?size=180&v=${v}`;
+        const manifestHref = `/api/manifest?v=${v}`;
+
+        document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach((el) => {
+          el.setAttribute('href', iconHref);
+        });
+        document.querySelectorAll('link[rel="apple-touch-icon"]').forEach((el) => {
+          el.setAttribute('href', appleHref);
+        });
+        document.querySelectorAll('link[rel="manifest"]').forEach((el) => {
+          el.setAttribute('href', manifestHref);
+        });
+        if (customEvt?.detail?.workspace_name) {
+          document.title = customEvt.detail.workspace_name;
+        }
+      } catch {}
+    };
+
     if (typeof mediaQuery.addEventListener === 'function') {
       mediaQuery.addEventListener('change', handleSystemThemeChange);
     } else if (typeof (mediaQuery as any).addListener === 'function') {
@@ -98,6 +121,7 @@ export default function ThemeSynchronizer() {
     window.addEventListener('storage', handleStorageOrCustomThemeChange);
     window.addEventListener('theme-changed', handleStorageOrCustomThemeChange);
     window.addEventListener('app-font-size-changed', handleFontSizeChange);
+    window.addEventListener('workspace-updated', handleWorkspaceUpdated);
 
     return () => {
       if (typeof mediaQuery.removeEventListener === 'function') {
@@ -108,6 +132,7 @@ export default function ThemeSynchronizer() {
       window.removeEventListener('storage', handleStorageOrCustomThemeChange);
       window.removeEventListener('theme-changed', handleStorageOrCustomThemeChange);
       window.removeEventListener('app-font-size-changed', handleFontSizeChange);
+      window.removeEventListener('workspace-updated', handleWorkspaceUpdated);
     };
   }, []);
 
