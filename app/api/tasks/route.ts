@@ -56,6 +56,7 @@ export async function GET(request: Request) {
     try { await db.prepare('ALTER TABLE tasks ADD COLUMN visibility TEXT DEFAULT "group"').run(); } catch {}
     try { await db.prepare('ALTER TABLE tasks ADD COLUMN calendar_id TEXT').run(); } catch {}
     try { await db.prepare('ALTER TABLE tasks ADD COLUMN checklist TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0').run(); } catch {}
 
     const baseSelect = `
       SELECT t.*, COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_name,
@@ -72,8 +73,8 @@ export async function GET(request: Request) {
       ) as category_color,
              u.name as created_by_name,
              (SELECT COUNT(*) FROM task_media_links WHERE task_id = t.id) as media_links_count,
-             (SELECT url FROM task_media_links WHERE task_id = t.id ORDER BY CASE WHEN media_type = 'image' THEN 1 WHEN media_type = 'video' THEN 2 ELSE 3 END, created_at DESC LIMIT 1) as cover_image_url,
-             (SELECT media_type FROM task_media_links WHERE task_id = t.id ORDER BY CASE WHEN media_type = 'image' THEN 1 WHEN media_type = 'video' THEN 2 ELSE 3 END, created_at DESC LIMIT 1) as cover_media_type,
+             (SELECT url FROM task_media_links WHERE task_id = t.id ORDER BY COALESCE(sort_order, 0) ASC, CASE WHEN media_type = 'image' THEN 1 WHEN media_type = 'video' THEN 2 ELSE 3 END, created_at DESC LIMIT 1) as cover_image_url,
+             (SELECT media_type FROM task_media_links WHERE task_id = t.id ORDER BY COALESCE(sort_order, 0) ASC, CASE WHEN media_type = 'image' THEN 1 WHEN media_type = 'video' THEN 2 ELSE 3 END, created_at DESC LIMIT 1) as cover_media_type,
              (SELECT COUNT(*) FROM task_comments WHERE task_id = t.id) as comments_count,
              (SELECT status FROM task_deletion_requests WHERE task_id = t.id AND status = 'pending' LIMIT 1) as deletion_request_status,
              (SELECT status FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_status,
@@ -181,7 +182,7 @@ export async function GET(request: Request) {
             SELECT tml.*
             FROM task_media_links tml
             WHERE tml.task_id IN (${ids})
-            ORDER BY tml.created_at DESC
+            ORDER BY COALESCE(tml.sort_order, 0) ASC, tml.created_at DESC
           `)
           .all<any>()
           .catch(() => ({ results: [] as any[] })),
@@ -437,17 +438,18 @@ export async function POST(request: Request) {
       try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT').run(); } catch (_) {}
       try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0').run(); } catch (_) {}
 
-      for (const m of mediaToInsert) {
+      for (let i = 0; i < mediaToInsert.length; i++) {
+        const m = mediaToInsert[i];
         const medId = generateId('med');
         const detectedType = m.media_type && m.media_type !== 'other' ? m.media_type : detectMediaType(m.url);
         const finalTitle = m.title || (detectedType === 'video' ? 'Vídeo da Tarefa' : detectedType === 'image' ? 'Imagem da Tarefa' : 'Arquivo da Tarefa');
         try {
           await db
             .prepare(`
-              INSERT INTO task_media_links (id, task_id, title, url, media_type, description, created_by, uploaded_by, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+              INSERT INTO task_media_links (id, task_id, title, url, media_type, description, sort_order, created_by, uploaded_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `)
-            .bind(medId, id, finalTitle, m.url, detectedType, m.description || null, user.id, user.id, now)
+            .bind(medId, id, finalTitle, m.url, detectedType, m.description || null, i, user.id, user.id, now)
             .run();
         } catch (mErr: any) {
           console.warn('[POST /api/tasks] Primary media insert failed, attempting fallback:', mErr?.message);

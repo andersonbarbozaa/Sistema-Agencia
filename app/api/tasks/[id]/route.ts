@@ -51,6 +51,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN title TEXT').run(); } catch {}
     try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN created_by TEXT').run(); } catch {}
     try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0').run(); } catch {}
 
     const { id } = await params;
     const cleanId = id.toString().replace(/^task-/, '');
@@ -149,7 +150,7 @@ export async function GET(request: Request, { params }: RouteParams) {
         FROM task_media_links tml
         LEFT JOIN users u ON COALESCE(tml.created_by, tml.uploaded_by) = u.id
         WHERE tml.task_id = ? OR tml.task_id = ? OR tml.task_id = ?
-        ORDER BY tml.created_at DESC
+        ORDER BY COALESCE(tml.sort_order, 0) ASC, tml.created_at DESC
       `)
       .bind(cleanId, id, `task_${cleanId}`)
       .all<any>();

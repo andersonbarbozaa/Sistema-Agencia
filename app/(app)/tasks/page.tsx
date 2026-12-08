@@ -37,6 +37,7 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  GripVertical,
 } from 'lucide-react';
 import { Task, TaskMediaLink, TaskComment, TaskStatus, TaskChecklistItem } from '@/types';
 import { formatDate, formatCurrency, cn } from '@/lib/utils';
@@ -433,6 +434,9 @@ export default function TasksPage() {
   const [activeLateralImgIdx, setActiveLateralImgIdx] = useState(0);
   const [activeLateralVidIdx, setActiveLateralVidIdx] = useState(0);
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
+  const [draggedMediaId, setDraggedMediaId] = useState<string | null>(null);
+  const [dragOverMediaId, setDragOverMediaId] = useState<string | null>(null);
+  const [savingMediaOrder, setSavingMediaOrder] = useState(false);
   const previewSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1371,14 +1375,14 @@ export default function TasksPage() {
           setSelectedTask((prev: any) => {
             if (!prev) return null;
             const prevList = (prev.media || prev.media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
-            const nextList = [created, ...prevList];
+            const nextList = [...prevList, created];
             return { ...prev, media: nextList, media_links: nextList };
           });
           setTasks((prev) =>
             prev.map((t) => {
               if (t.id === cleanId || t.id === selectedTask.id) {
                 const prevList = ((t as any).media || (t as any).media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
-                const nextList = [created, ...prevList];
+                const nextList = [...prevList, created];
                 return { ...t, media: nextList, media_links: nextList, media_links_count: nextList.length } as any;
               }
               return t;
@@ -1431,14 +1435,14 @@ export default function TasksPage() {
           setSelectedTask((prev: any) => {
             if (!prev) return null;
             const prevList = (prev.media || prev.media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
-            const nextList = [created, ...prevList];
+            const nextList = [...prevList, created];
             return { ...prev, media: nextList, media_links: nextList };
           });
           setTasks((prev) =>
             prev.map((t) => {
               if (t.id === cleanId || t.id === selectedTask.id) {
                 const prevList = ((t as any).media || (t as any).media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
-                const nextList = [created, ...prevList];
+                const nextList = [...prevList, created];
                 return { ...t, media: nextList, media_links: nextList, media_links_count: nextList.length } as any;
               }
               return t;
@@ -1504,6 +1508,82 @@ export default function TasksPage() {
       await refreshOpenTaskDetail(cleanId);
     } finally {
       setRemovingMediaId(null);
+    }
+  };
+
+  const handleReorderMedia = async (sourceId: string, targetId: string) => {
+    if (!selectedTask || !sourceId || !targetId || sourceId === targetId) return;
+    if (currentUser?.role === 'CLIENTE') return;
+
+    const cleanId = (selectedTask.id || '').toString().replace(/^task-/, '');
+    const previousMedia: TaskMediaLink[] = selectedTask.media || selectedTask.media_links || [];
+    const fromIndex = previousMedia.findIndex((m) => m.id === sourceId);
+    const toIndex = previousMedia.findIndex((m) => m.id === targetId);
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    const reordered = [...previousMedia];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    const withSortOrder = reordered.map((m, idx) => ({ ...m, sort_order: idx }));
+
+    const firstCover = withSortOrder.find((m) => m.media_type === 'image') || withSortOrder[0] || null;
+
+    // Atualização otimista imediata na visualização da tarefa e na lista
+    setSelectedTask((prev: any) =>
+      prev
+        ? {
+            ...prev,
+            media: withSortOrder,
+            media_links: withSortOrder,
+            ...(firstCover ? { cover_image_url: firstCover.url, cover_media_type: firstCover.media_type } : {}),
+          }
+        : null
+    );
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === cleanId || t.id === selectedTask.id
+          ? ({
+              ...t,
+              media: withSortOrder,
+              media_links: withSortOrder,
+              ...(firstCover ? { cover_image_url: firstCover.url, cover_media_type: firstCover.media_type } : {}),
+            } as any)
+          : t
+      )
+    );
+
+    const orderedIds = withSortOrder
+      .filter((m) => !String(m.id).startsWith('cover_'))
+      .map((m) => m.id);
+    if (orderedIds.length === 0) return;
+
+    try {
+      setSavingMediaOrder(true);
+      const res = await fetch(`/api/tasks/${cleanId}/media`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderedIds }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Erro ao salvar ordem das mídias.');
+      }
+    } catch (err: any) {
+      console.error(err);
+      // Reverter em caso de erro
+      setSelectedTask((prev: any) =>
+        prev ? { ...prev, media: previousMedia, media_links: previousMedia } : null
+      );
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === cleanId || t.id === selectedTask.id
+            ? ({ ...t, media: previousMedia, media_links: previousMedia } as any)
+            : t
+        )
+      );
+      alert(err?.message || 'Erro de conexão ao salvar nova sequência.');
+    } finally {
+      setSavingMediaOrder(false);
     }
   };
 
@@ -3740,6 +3820,11 @@ export default function TasksPage() {
                     <span className="text-xs bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 font-bold px-2 py-0.5 rounded-full">
                       {selectedTask.media?.length || 0}
                     </span>
+                    {savingMediaOrder && (
+                      <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 animate-pulse">
+                        Salvando ordem...
+                      </span>
+                    )}
                   </div>
 
                   {currentUser?.role !== 'CLIENTE' && (
@@ -3762,10 +3847,47 @@ export default function TasksPage() {
                       const isSelected =
                         med.id === selectedMediaId ||
                         (!selectedMediaId && (activeMedia?.id === med.id || idx === 0));
+                      const canDragMedia = currentUser?.role !== 'CLIENTE' && taskMediaList.length > 1;
+                      const isDragging = draggedMediaId === med.id;
+                      const isDragOver = dragOverMediaId === med.id && draggedMediaId !== med.id;
 
                       return (
                         <div
                           key={med.id}
+                          draggable={canDragMedia}
+                          onDragStart={(e) => {
+                            if (!canDragMedia) return;
+                            setDraggedMediaId(med.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', med.id);
+                          }}
+                          onDragOver={(e) => {
+                            if (!canDragMedia) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverMediaId !== med.id) {
+                              setDragOverMediaId(med.id);
+                            }
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverMediaId === med.id) {
+                              setDragOverMediaId(null);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            if (!canDragMedia) return;
+                            e.preventDefault();
+                            const sourceId = draggedMediaId || e.dataTransfer.getData('text/plain');
+                            setDraggedMediaId(null);
+                            setDragOverMediaId(null);
+                            if (sourceId && sourceId !== med.id) {
+                              handleReorderMedia(sourceId, med.id);
+                            }
+                          }}
+                          onDragEnd={() => {
+                            setDraggedMediaId(null);
+                            setDragOverMediaId(null);
+                          }}
                           onClick={() => {
                             setSelectedMediaId(med.id);
                             if (typeof window !== 'undefined' && window.innerWidth < 1024) {
@@ -3778,11 +3900,21 @@ export default function TasksPage() {
                             "p-3.5 rounded-xl flex items-center justify-between gap-3 cursor-pointer transition-all group outline-none",
                             isSelected
                               ? "border-2 border-blue-600 dark:border-blue-500 ring-2 ring-blue-500/25 bg-blue-50/20 dark:bg-blue-950/20 shadow-xs"
-                              : "border border-gray-200 dark:border-gray-700 bg-gray-50/80 dark:bg-gray-800/60 hover:bg-gray-100/80 dark:hover:bg-gray-800"
+                              : "border border-gray-200 dark:border-gray-700 bg-gray-50/80 dark:bg-gray-800/60 hover:bg-gray-100/80 dark:hover:bg-gray-800",
+                            isDragging && "opacity-50 scale-[0.99]",
+                            isDragOver && "ring-2 ring-blue-500 border-blue-500 bg-blue-50/40 dark:bg-blue-950/30"
                           )}
-                          title="Clique para exibir este item na pré-visualização"
+                          title={canDragMedia ? "Clique para exibir na pré-visualização ou arraste para reordenar" : "Clique para exibir este item na pré-visualização"}
                         >
                           <div className="flex items-center gap-3 min-w-0">
+                            {canDragMedia && (
+                              <span
+                                className="text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-300 cursor-grab active:cursor-grabbing shrink-0"
+                                title="Arraste para cima ou para baixo para reordenar"
+                              >
+                                <GripVertical size={16} />
+                              </span>
+                            )}
                             <div className={cn(
                               "p-2.5 rounded-lg flex-shrink-0 border transition-colors",
                               isSelected
