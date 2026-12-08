@@ -42,7 +42,7 @@ import {
 import { Task, TaskMediaLink, TaskComment, TaskStatus, TaskChecklistItem } from '@/types';
 import { formatDate, formatCurrency, cn } from '@/lib/utils';
 import { useSessionState } from '@/lib/useSessionState';
-import { detectMediaType, getGoogleDriveFileId, getDropboxDirectUrl, getEmbedInfo } from '@/lib/media';
+import { detectMediaType, extractMediaFileName, getGoogleDriveFileId, getDropboxDirectUrl, getEmbedInfo } from '@/lib/media';
 import MediaViewer from '@/components/MediaViewer';
 import TaskTimeTracker from '@/components/TaskTimeTracker';
 import RichTextEditor from '@/components/RichTextEditor';
@@ -1231,7 +1231,7 @@ export default function TasksPage() {
             : detectMediaType(editNewMedia.url);
         const titleToSend =
           editNewMedia.title?.trim() ||
-          (detectedType === 'video' ? 'Vídeo da Tarefa' : detectedType === 'image' ? 'Imagem da Tarefa' : 'Arquivo da Tarefa');
+          extractMediaFileName(editNewMedia.url, detectedType);
 
         await fetch(`/api/tasks/${cleanId}/media`, {
           method: 'POST',
@@ -1353,7 +1353,7 @@ export default function TasksPage() {
         ? newMedia.media_type
         : detectMediaType(newMedia.url);
 
-      const titleToSend = newMedia.title?.trim() || (detectedType === 'video' ? 'Vídeo da Tarefa' : detectedType === 'image' ? 'Imagem da Tarefa' : 'Arquivo da Tarefa');
+      const titleToSend = extractMediaFileName(newMedia.url, detectedType);
 
       const cleanId = (selectedTask.id || '').toString().replace(/^task-/, '');
       const res = await fetch(`/api/tasks/${cleanId}/media`, {
@@ -1414,7 +1414,7 @@ export default function TasksPage() {
 
       const titleToSend =
         editNewMedia.title?.trim() ||
-        (detectedType === 'video' ? 'Vídeo da Tarefa' : detectedType === 'image' ? 'Imagem da Tarefa' : 'Arquivo da Tarefa');
+        extractMediaFileName(editNewMedia.url, detectedType);
 
       const cleanId = (selectedTask.id || '').toString().replace(/^task-/, '');
       const res = await fetch(`/api/tasks/${cleanId}/media`, {
@@ -4308,19 +4308,6 @@ export default function TasksPage() {
                     }));
                   }}
                   required
-                  className="w-full px-3 py-2 text-xs border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Título do Arquivo <span className="text-gray-400 font-normal">(Opcional)</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ex: Vídeo de referência, Arte de capa..."
-                  value={newMedia.title}
-                  onChange={(e) => setNewMedia({ ...newMedia, title: e.target.value })}
                   className="w-full px-3 py-2 text-xs border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
               </div>

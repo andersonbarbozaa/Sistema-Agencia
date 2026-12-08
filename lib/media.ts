@@ -222,3 +222,76 @@ export function getEmbedInfo(url: string, mediaType: MediaType): {
     canEmbed: false,
   };
 }
+
+export function extractMediaFileName(url: string, mediaType?: MediaType | string): string {
+  const fallback =
+    mediaType === 'video'
+      ? 'Vídeo da Tarefa'
+      : mediaType === 'image'
+        ? 'Imagem da Tarefa'
+        : 'Arquivo da Tarefa';
+
+  if (!url || typeof url !== 'string') return fallback;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
+    return fallback;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const isVideoPlatform =
+      host.includes('youtube.com') ||
+      host.includes('youtu.be') ||
+      host.includes('vimeo.com') ||
+      host.includes('loom.com') ||
+      host.includes('tiktok.com') ||
+      host.includes('instagram.com');
+
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const rawLast = segments[segments.length - 1] || '';
+    let decoded = rawLast;
+    try {
+      decoded = decodeURIComponent(rawLast);
+    } catch {}
+    decoded = decoded.trim();
+
+    const genericSegments = new Set([
+      'view',
+      'edit',
+      'preview',
+      'open',
+      'uc',
+      'watch',
+      'embed',
+      'share',
+      'reel',
+      'reels',
+      'p',
+      'video',
+      'download',
+    ]);
+
+    if (
+      !decoded ||
+      genericSegments.has(decoded.toLowerCase()) ||
+      (isVideoPlatform && !/\.[a-z0-9]{2,5}$/i.test(decoded))
+    ) {
+      return fallback;
+    }
+
+    return decoded;
+  } catch {
+    const withoutQuery = trimmed.split(/[?#]/)[0];
+    const parts = withoutQuery.split('/').filter(Boolean);
+    const last = parts[parts.length - 1]?.trim();
+    if (last) {
+      try {
+        return decodeURIComponent(last);
+      } catch {
+        return last;
+      }
+    }
+    return fallback;
+  }
+}

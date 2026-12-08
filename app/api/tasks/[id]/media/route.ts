@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { getApiUser } from '@/lib/auth';
-import { detectMediaType } from '@/lib/media';
+import { detectMediaType, extractMediaFileName } from '@/lib/media';
 import { generateId } from '@/lib/utils';
 import { logAudit } from '@/lib/audit';
 
@@ -65,11 +65,7 @@ export async function POST(request: Request, { params }: RouteParams) {
       ? title.trim()
       : (description && description.trim())
         ? description.trim()
-        : detectedType === 'video'
-          ? 'Vídeo da Tarefa'
-          : detectedType === 'image'
-            ? 'Imagem da Tarefa'
-            : 'Arquivo da Tarefa';
+        : extractMediaFileName(trimmedUrl, detectedType);
 
     // Auto-garantir que colunas existam (compatibilidade Cloudflare D1 e SQLite local)
     try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN title TEXT').run(); } catch (_) {}

@@ -3,7 +3,7 @@ import { getDb } from '@/lib/db';
 import { getApiUser, isAdmin } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { createNotification, notifyAdmins } from '@/lib/notifications';
-import { detectMediaType } from '@/lib/media';
+import { detectMediaType, extractMediaFileName } from '@/lib/media';
 import { generateId } from '@/lib/utils';
 import { TaskChecklistItem } from '@/types';
 
@@ -442,7 +442,7 @@ export async function POST(request: Request) {
         const m = mediaToInsert[i];
         const medId = generateId('med');
         const detectedType = m.media_type && m.media_type !== 'other' ? m.media_type : detectMediaType(m.url);
-        const finalTitle = m.title || (detectedType === 'video' ? 'Vídeo da Tarefa' : detectedType === 'image' ? 'Imagem da Tarefa' : 'Arquivo da Tarefa');
+        const finalTitle = m.title || extractMediaFileName(m.url, detectedType);
         try {
           await db
             .prepare(`
