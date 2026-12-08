@@ -38,8 +38,8 @@ export async function GET() {
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    background_color: '#ffffff',
-    theme_color: '#2563eb',
+    background_color: '#0f172a',
+    theme_color: '#0f172a',
     orientation: 'portrait',
     icons,
   };

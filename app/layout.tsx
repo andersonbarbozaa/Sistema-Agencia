@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import ThemeSynchronizer from '@/components/ThemeSynchronizer';
+import AppSplashScreen from '@/components/AppSplashScreen';
 import { getWorkspaceBrand } from '@/lib/workspace-brand';
 
 const inter = Inter({ subsets: ['latin'] });
@@ -28,17 +29,21 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const brand = await getWorkspaceBrand();
+  const iconUrl = `/api/app-icon?v=${encodeURIComponent(brand.iconVersion)}`;
+
   return (
     <html lang="pt-BR" suppressHydrationWarning>
       <head>
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <style>{'.agencia-splash-done #app-splash-screen { display: none !important; }'}</style>
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -80,6 +85,9 @@ export default function RootLayout({
                     sessionStorage.setItem('agencia_fresh_boot', '1');
                   } else {
                     sessionStorage.setItem('agencia_session_active', '1');
+                    if (isReload || sessionStorage.getItem('agencia_splash_shown') === '1') {
+                      root.classList.add('agencia-splash-done');
+                    }
                   }
                 } catch(e) {}
               })();
@@ -88,6 +96,7 @@ export default function RootLayout({
         />
       </head>
       <body className={inter.className}>
+        <AppSplashScreen companyName={brand.name} iconUrl={iconUrl} />
         <ThemeSynchronizer />
         {children}
       </body>
