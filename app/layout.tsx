@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import ThemeSynchronizer from '@/components/ThemeSynchronizer';
@@ -6,6 +6,10 @@ import AppSplashScreen from '@/components/AppSplashScreen';
 import { getWorkspaceBrand } from '@/lib/workspace-brand';
 
 const inter = Inter({ subsets: ['latin'] });
+
+export const viewport: Viewport = {
+  themeColor: '#0f172a',
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   const brand = await getWorkspaceBrand();
@@ -43,7 +47,7 @@ export default async function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <style>{'.agencia-splash-done #app-splash-screen { display: none !important; }'}</style>
+        <style>{'#app-splash-screen { background-color: #0f172a; } .agencia-splash-done #app-splash-screen { display: none !important; }'}</style>
         <script
           dangerouslySetInnerHTML={{
             __html: `
