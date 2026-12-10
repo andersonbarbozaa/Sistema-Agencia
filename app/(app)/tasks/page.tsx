@@ -398,6 +398,7 @@ export default function TasksPage() {
   // Drag and drop state
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverTaskCol, setDragOverTaskCol] = useState<string | null>(null);
+  const [dragOverCalendarDate, setDragOverCalendarDate] = useState<string | null>(null);
   const isDraggingTaskRef = useRef<boolean>(false);
   const dragMouseStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -1037,6 +1038,99 @@ export default function TasksPage() {
       if (pendingStatusRef.current[cleanId] === newStatus) {
         delete pendingStatusRef.current[cleanId];
       }
+      setTasks(previousTasks);
+    }
+  };
+
+  const handleUpdateTaskDeliveryDate = async (taskId: string, newDeliveryDate: string) => {
+    if (!taskId || !newDeliveryDate || currentUser?.role === 'CLIENTE') return;
+    const cleanId = taskId.toString().replace(/^task-/, '');
+    const targetTask = tasks.find((t) => t.id === taskId || t.id === cleanId);
+    if (!targetTask) return;
+
+    const currentDelivery = String(targetTask.delivery_date || (targetTask as any).due_date || '')
+      .split('T')[0]
+      .split(' ')[0];
+    const currentStart = String(targetTask.start_date || '')
+      .split('T')[0]
+      .split(' ')[0];
+    const needsStartAdjustment = Boolean(currentStart && newDeliveryDate < currentStart);
+
+    if (currentDelivery === newDeliveryDate && !needsStartAdjustment) return;
+
+    const previousTasks = tasks;
+    const payload: Record<string, any> = {
+      delivery_date: newDeliveryDate,
+      ...(needsStartAdjustment ? { start_date: newDeliveryDate } : {}),
+    };
+
+    // Atualização otimista imediata na visualização de calendário
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId || t.id === cleanId
+          ? {
+              ...t,
+              delivery_date: newDeliveryDate,
+              due_date: newDeliveryDate,
+              ...(needsStartAdjustment ? { start_date: newDeliveryDate } : {}),
+            }
+          : t
+      )
+    );
+    if (selectedTaskIdRef.current === cleanId) {
+      setSelectedTask((prev: any) =>
+        prev && (prev.id === taskId || prev.id === cleanId)
+          ? {
+              ...prev,
+              delivery_date: newDeliveryDate,
+              due_date: newDeliveryDate,
+              ...(needsStartAdjustment ? { start_date: newDeliveryDate } : {}),
+            }
+          : prev
+      );
+    }
+
+    try {
+      const res = await fetch(`/api/tasks/${cleanId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        setTasks(previousTasks);
+      } else {
+        const data = await res.json().catch(() => null);
+        const updatedTask = data?.task;
+        if (updatedTask) {
+          setTasks((prev) =>
+            prev.map((t) =>
+              t.id === taskId || t.id === cleanId
+                ? {
+                    ...t,
+                    ...updatedTask,
+                    delivery_date: newDeliveryDate,
+                    due_date: newDeliveryDate,
+                    ...(needsStartAdjustment ? { start_date: newDeliveryDate } : {}),
+                  }
+                : t
+            )
+          );
+          if (selectedTaskIdRef.current === cleanId) {
+            setSelectedTask((prev: any) => {
+              if (!prev || selectedTaskIdRef.current !== cleanId) return null;
+              return {
+                ...prev,
+                ...updatedTask,
+                delivery_date: newDeliveryDate,
+                due_date: newDeliveryDate,
+                ...(needsStartAdjustment ? { start_date: newDeliveryDate } : {}),
+              };
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Erro ao atualizar data final da tarefa:', err);
       setTasks(previousTasks);
     }
   };
@@ -3078,6 +3172,53 @@ export default function TasksPage() {
                     };
                   });
 
+                const canDragCalendarTask = currentUser?.role !== 'CLIENTE';
+
+                const getWeekColumnDate = (
+                  e: React.DragEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>,
+                  days: { dateStr: string }[]
+                ) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0) return null;
+                  const colIdx = Math.min(6, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * 7)));
+                  return days[colIdx]?.dateStr || null;
+                };
+
+                const getCalendarDragHandlers = (taskId: string) =>
+                  canDragCalendarTask
+                    ? {
+                        draggable: true,
+                        onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
+                          e.stopPropagation();
+                          e.dataTransfer.setData('taskId', taskId.toString());
+                          e.dataTransfer.setData('text/plain', taskId.toString());
+                          e.dataTransfer.effectAllowed = 'move';
+                          setDraggedTaskId(taskId);
+                          dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
+                          isDraggingTaskRef.current = false;
+                        },
+                        onDrag: (e: React.DragEvent<HTMLDivElement>) => {
+                          if (e.clientX !== 0 || e.clientY !== 0) {
+                            if (
+                              dragMouseStartRef.current &&
+                              (Math.abs(e.clientX - dragMouseStartRef.current.x) > 6 ||
+                                Math.abs(e.clientY - dragMouseStartRef.current.y) > 6)
+                            ) {
+                              isDraggingTaskRef.current = true;
+                            }
+                          }
+                        },
+                        onDragEnd: () => {
+                          setDraggedTaskId(null);
+                          setDragOverCalendarDate(null);
+                          setTimeout(() => {
+                            isDraggingTaskRef.current = false;
+                            dragMouseStartRef.current = null;
+                          }, 100);
+                        },
+                      }
+                    : {};
+
                 return (
                   <div className="divide-y divide-gray-200 dark:divide-gray-700">
                     {weeks.map((weekDays, wIdx) => {
@@ -3092,26 +3233,52 @@ export default function TasksPage() {
                           key={wIdx}
                           className="relative min-h-[75px] sm:min-h-[115px] flex flex-col"
                           onMouseMove={(e) => {
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            if (rect.width <= 0) return;
-                            const colIdx = Math.min(6, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * 7)));
-                            const targetDate = weekDays[colIdx]?.dateStr || null;
+                            const targetDate = getWeekColumnDate(e, weekDays);
                             if (hoveredCalendarDate !== targetDate) {
                               setHoveredCalendarDate(targetDate);
                             }
                           }}
                           onMouseLeave={() => setHoveredCalendarDate(null)}
+                          onDragOver={(e) => {
+                            if (!canDragCalendarTask || !draggedTaskId) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            const targetDate = getWeekColumnDate(e, weekDays);
+                            if (targetDate && dragOverCalendarDate !== targetDate) {
+                              setDragOverCalendarDate(targetDate);
+                            }
+                          }}
+                          onDragLeave={(e) => {
+                            if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+                            if (dragOverCalendarDate && weekDays.some((d) => d.dateStr === dragOverCalendarDate)) {
+                              setDragOverCalendarDate(null);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            if (!canDragCalendarTask) return;
+                            e.preventDefault();
+                            const targetDate = getWeekColumnDate(e, weekDays);
+                            const taskId = e.dataTransfer.getData('taskId') || e.dataTransfer.getData('text/plain') || draggedTaskId;
+                            setDragOverCalendarDate(null);
+                            setDraggedTaskId(null);
+                            if (taskId && targetDate) {
+                              handleUpdateTaskDeliveryDate(taskId, targetDate);
+                            }
+                          }}
                         >
                           {/* Fundo das 7 colunas */}
                           <div className="absolute inset-0 grid grid-cols-7 divide-x divide-gray-200 dark:divide-gray-700 pointer-events-none">
                             {weekDays.map((cell, cIdx) => {
                               const isToday = cell.dateStr === todayStr;
+                              const isDragOverDay = Boolean(draggedTaskId && dragOverCalendarDate === cell.dateStr);
                               return (
                                 <div
                                   key={cIdx}
                                   className={cn(
-                                    'h-full',
-                                    cell.currentMonth
+                                    'h-full transition-colors duration-150',
+                                    isDragOverDay
+                                      ? 'ring-2 ring-blue-500 ring-inset bg-blue-50/70 dark:bg-blue-900/30'
+                                      : cell.currentMonth
                                       ? isToday
                                         ? 'ring-2 ring-blue-500 ring-inset bg-blue-50/10'
                                         : 'bg-white dark:bg-gray-800'
@@ -3194,8 +3361,16 @@ export default function TasksPage() {
                                   <div
                                     key={`${task.id}-w${wIdx}`}
                                     style={{ gridColumn: `${startCol + 1} / span ${span}` }}
-                                    onClick={() => openTaskDetail(task.id)}
-                                    className="px-1 sm:px-1.5 flex items-center cursor-pointer group/span min-w-0"
+                                    {...getCalendarDragHandlers(task.id)}
+                                    onClick={() => {
+                                      if (isDraggingTaskRef.current) return;
+                                      openTaskDetail(task.id);
+                                    }}
+                                    className={cn(
+                                      'px-1 sm:px-1.5 flex items-center group/span min-w-0 transition-opacity',
+                                      canDragCalendarTask ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+                                      draggedTaskId === task.id && 'opacity-50'
+                                    )}
                                     title={`Tarefa: ${task.name}${task.catName ? ` | Categoria: ${task.catName}` : ''}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''} (${formatDate(task.startDate)} até ${formatDate(task.endDate)})`}
                                   >
                                     <div
@@ -3295,13 +3470,19 @@ export default function TasksPage() {
                                     const cardBgColor = showField('status') ? task.calColor : '#334155';
                                     const showCatLine = showField('categoria') && Boolean(task.catColor);
 
-                                    return (
+                                      return (
                                       <div
                                         key={task.id}
-                                        onClick={() => openTaskDetail(task.id)}
+                                        {...getCalendarDragHandlers(task.id)}
+                                        onClick={() => {
+                                          if (isDraggingTaskRef.current) return;
+                                          openTaskDetail(task.id);
+                                        }}
                                         style={{ backgroundColor: cardBgColor }}
                                         className={cn(
-                                          'relative overflow-hidden py-0.5 sm:py-1 rounded text-left cursor-pointer transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0 hover:brightness-110',
+                                          'relative overflow-hidden py-0.5 sm:py-1 rounded text-left transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0 hover:brightness-110',
+                                          canDragCalendarTask ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+                                          draggedTaskId === task.id && 'opacity-50 scale-[0.98]',
                                           showCatLine ? 'pl-2.5 sm:pl-3 pr-1 sm:pr-2' : 'px-1 sm:px-2'
                                         )}
                                         title={`Tarefa: ${task.name}${task.catName ? ` | Categoria: ${task.catName}` : ''}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''}${task.client_name ? ` (${task.client_name})` : ''}`}
