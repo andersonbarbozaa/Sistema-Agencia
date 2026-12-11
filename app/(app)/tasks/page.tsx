@@ -3188,13 +3188,19 @@ export default function TasksPage() {
                   canDragCalendarTask
                     ? {
                         draggable: true,
+                        onMouseDown: (e: React.MouseEvent<HTMLDivElement>) => {
+                          isDraggingTaskRef.current = false;
+                          dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
+                        },
                         onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
                           e.stopPropagation();
                           e.dataTransfer.setData('taskId', taskId.toString());
                           e.dataTransfer.setData('text/plain', taskId.toString());
                           e.dataTransfer.effectAllowed = 'move';
                           setDraggedTaskId(taskId);
-                          dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
+                          if (!dragMouseStartRef.current) {
+                            dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
+                          }
                           isDraggingTaskRef.current = false;
                         },
                         onDrag: (e: React.DragEvent<HTMLDivElement>) => {
@@ -3208,13 +3214,18 @@ export default function TasksPage() {
                             }
                           }
                         },
-                        onDragEnd: () => {
+                        onDragEnd: (e: React.DragEvent<HTMLDivElement>) => {
+                          const wasCancelledMicroDrag =
+                            e.dataTransfer?.dropEffect === 'none' && !isDraggingTaskRef.current;
                           setDraggedTaskId(null);
                           setDragOverCalendarDate(null);
                           setTimeout(() => {
                             isDraggingTaskRef.current = false;
                             dragMouseStartRef.current = null;
                           }, 100);
+                          if (wasCancelledMicroDrag) {
+                            openTaskDetail(taskId);
+                          }
                         },
                       }
                     : {};
@@ -3362,13 +3373,14 @@ export default function TasksPage() {
                                     key={`${task.id}-w${wIdx}`}
                                     style={{ gridColumn: `${startCol + 1} / span ${span}` }}
                                     {...getCalendarDragHandlers(task.id)}
-                                    onClick={() => {
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       if (isDraggingTaskRef.current) return;
                                       openTaskDetail(task.id);
                                     }}
                                     className={cn(
-                                      'px-1 sm:px-1.5 flex items-center group/span min-w-0 transition-opacity',
-                                      canDragCalendarTask ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+                                      'px-1 sm:px-1.5 flex items-center group/span min-w-0 transition-opacity cursor-pointer',
+                                      canDragCalendarTask && 'active:cursor-grabbing',
                                       draggedTaskId === task.id && 'opacity-50'
                                     )}
                                     title={`Tarefa: ${task.name}${task.catName ? ` | Categoria: ${task.catName}` : ''}${chk.total > 0 ? ` [${chk.completed}/${chk.total}]` : ''} (${formatDate(task.startDate)} até ${formatDate(task.endDate)})`}
@@ -3474,14 +3486,15 @@ export default function TasksPage() {
                                       <div
                                         key={task.id}
                                         {...getCalendarDragHandlers(task.id)}
-                                        onClick={() => {
+                                        onClick={(e) => {
+                                          e.stopPropagation();
                                           if (isDraggingTaskRef.current) return;
                                           openTaskDetail(task.id);
                                         }}
                                         style={{ backgroundColor: cardBgColor }}
                                         className={cn(
-                                          'relative overflow-hidden py-0.5 sm:py-1 rounded text-left transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0 hover:brightness-110',
-                                          canDragCalendarTask ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+                                          'relative overflow-hidden py-0.5 sm:py-1 rounded text-left transition-all shadow-2xs text-white flex flex-col gap-0.5 min-w-0 hover:brightness-110 cursor-pointer',
+                                          canDragCalendarTask && 'active:cursor-grabbing',
                                           draggedTaskId === task.id && 'opacity-50 scale-[0.98]',
                                           showCatLine ? 'pl-2.5 sm:pl-3 pr-1 sm:pr-2' : 'px-1 sm:px-2'
                                         )}
