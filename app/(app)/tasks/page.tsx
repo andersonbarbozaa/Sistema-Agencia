@@ -10,6 +10,7 @@ import {
   List,
   Kanban,
   Calendar as CalendarIcon,
+  LayoutGrid,
   Plus,
   Search,
   Filter,
@@ -157,6 +158,106 @@ function TaskImagePreviewCard({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function GridTaskMediaThumbnail({
+  url,
+  mediaType,
+  title,
+}: {
+  url?: string | null;
+  mediaType?: string | null;
+  title: string;
+}) {
+  const [imgAttempt, setImgAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setImgAttempt(0);
+    setFailed(false);
+  }, [url]);
+
+  if (!url) {
+    return (
+      <div className="w-full h-14 sm:h-16 rounded-lg bg-gray-100 dark:bg-gray-700/60 border border-dashed border-gray-200 dark:border-gray-600 flex items-center justify-center gap-1.5 text-gray-400 dark:text-gray-500">
+        <ImageIcon size={13} />
+        <span className="text-[9px] sm:text-[10px] font-medium">Sem mídia</span>
+      </div>
+    );
+  }
+
+  const resolvedType = (mediaType || detectMediaType(url)) as any;
+  const gDriveId = getGoogleDriveFileId(url);
+  const dropboxDirectUrl = getDropboxDirectUrl(url);
+  const embedInfo = resolvedType === 'video' ? getEmbedInfo(url, 'video') : null;
+
+  if (resolvedType === 'document') {
+    return (
+      <div className="w-full h-14 sm:h-16 rounded-lg bg-slate-100 dark:bg-slate-700/70 border border-slate-200 dark:border-slate-600 flex items-center justify-center gap-1.5 text-slate-600 dark:text-slate-300">
+        <FileText size={14} />
+        <span className="text-[9px] sm:text-[10px] font-semibold">Documento</span>
+      </div>
+    );
+  }
+
+  const candidateUrls: string[] = [];
+  if (resolvedType === 'image') {
+    if (gDriveId) {
+      candidateUrls.push(
+        `https://lh3.googleusercontent.com/d/${gDriveId}`,
+        `https://drive.google.com/thumbnail?id=${gDriveId}&sz=w600`
+      );
+    } else if (dropboxDirectUrl) {
+      candidateUrls.push(dropboxDirectUrl);
+    } else {
+      candidateUrls.push(url);
+    }
+  } else if (resolvedType === 'video') {
+    if (embedInfo?.embedUrl?.includes('youtube.com/embed/')) {
+      const ytId = embedInfo.embedUrl.split('/embed/')[1]?.split('?')[0];
+      if (ytId) candidateUrls.push(`https://img.youtube.com/vi/${ytId}/mqdefault.jpg`);
+    } else if (gDriveId) {
+      candidateUrls.push(`https://drive.google.com/thumbnail?id=${gDriveId}&sz=w600`);
+    }
+  }
+
+  const currentSrc = candidateUrls[imgAttempt];
+
+  if (!currentSrc || failed) {
+    return (
+      <div className="w-full h-16 sm:h-20 rounded-lg bg-gray-900/90 flex items-center justify-center gap-1.5 text-white/80">
+        {resolvedType === 'video' ? <Film size={15} /> : <ImageIcon size={15} />}
+        <span className="text-[9px] sm:text-[10px] font-semibold">
+          {resolvedType === 'video' ? 'Vídeo' : 'Mídia'}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-20 sm:h-24 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-900 border border-gray-200/80 dark:border-gray-700">
+      <img
+        src={currentSrc}
+        alt={title}
+        referrerPolicy="no-referrer"
+        draggable={false}
+        loading="lazy"
+        onError={() => {
+          if (imgAttempt < candidateUrls.length - 1) {
+            setImgAttempt((prev) => prev + 1);
+          } else {
+            setFailed(true);
+          }
+        }}
+        className="w-full h-full object-cover select-none"
+      />
+      {resolvedType === 'video' && (
+        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[8px] font-bold flex items-center gap-0.5">
+          <Film size={9} /> Vídeo
+        </span>
+      )}
     </div>
   );
 }
@@ -386,7 +487,7 @@ export default function TasksPage() {
   const initialTaskId = searchParams.get('id');
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {}, type: 'danger' as 'danger' | 'warning' });
-  const [viewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'calendar'>('agencia_tasks_view_mode', 'list');
+  const [viewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'calendar' | 'grid'>('agencia_tasks_view_mode', 'list');
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState<any[]>([]);
@@ -401,6 +502,54 @@ export default function TasksPage() {
   const [dragOverCalendarDate, setDragOverCalendarDate] = useState<string | null>(null);
   const isDraggingTaskRef = useRef<boolean>(false);
   const dragMouseStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const createTaskDragHandlers = (
+    taskId: string,
+    options?: { stopPropagation?: boolean; onCleanup?: () => void }
+  ) => ({
+    draggable: true,
+    onMouseDown: (e: React.MouseEvent<HTMLDivElement>) => {
+      isDraggingTaskRef.current = false;
+      dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
+    },
+    onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
+      if (options?.stopPropagation) {
+        e.stopPropagation();
+      }
+      e.dataTransfer.setData('taskId', taskId.toString());
+      e.dataTransfer.setData('text/plain', taskId.toString());
+      e.dataTransfer.effectAllowed = 'move';
+      setDraggedTaskId(taskId);
+      if (!dragMouseStartRef.current) {
+        dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
+      }
+      isDraggingTaskRef.current = false;
+    },
+    onDrag: (e: React.DragEvent<HTMLDivElement>) => {
+      if (e.clientX !== 0 || e.clientY !== 0) {
+        if (
+          dragMouseStartRef.current &&
+          (Math.abs(e.clientX - dragMouseStartRef.current.x) > 6 ||
+            Math.abs(e.clientY - dragMouseStartRef.current.y) > 6)
+        ) {
+          isDraggingTaskRef.current = true;
+        }
+      }
+    },
+    onDragEnd: (e: React.DragEvent<HTMLDivElement>) => {
+      const wasCancelledMicroDrag =
+        e.dataTransfer?.dropEffect === 'none' && !isDraggingTaskRef.current;
+      setDraggedTaskId(null);
+      options?.onCleanup?.();
+      setTimeout(() => {
+        isDraggingTaskRef.current = false;
+        dragMouseStartRef.current = null;
+      }, 100);
+      if (wasCancelledMicroDrag) {
+        openTaskDetail(taskId);
+      }
+    },
+  });
 
   useEffect(() => {
     const handler = () => setShowCreateModal(true);
@@ -2180,6 +2329,18 @@ export default function TasksPage() {
               <CalendarIcon size={14} />
               Calendário
             </button>
+            {currentUser?.role !== 'CLIENTE' && (
+              <button
+                onClick={() => setViewMode('grid')}
+                className={cn(
+                  'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                  viewMode === 'grid' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+                )}
+              >
+                <LayoutGrid size={14} />
+                Grade
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -2891,31 +3052,11 @@ export default function TasksPage() {
                     return (
                       <div
                         key={task.id}
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData('taskId', task.id.toString());
-                          e.dataTransfer.setData('text/plain', task.id.toString());
-                          e.dataTransfer.effectAllowed = 'move';
-                          setDraggedTaskId(task.id);
-                          dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
-                          isDraggingTaskRef.current = false;
-                        }}
-                        onDrag={(e) => {
-                          if (e.clientX !== 0 || e.clientY !== 0) {
-                            if (dragMouseStartRef.current && (Math.abs(e.clientX - dragMouseStartRef.current.x) > 6 || Math.abs(e.clientY - dragMouseStartRef.current.y) > 6)) {
-                              isDraggingTaskRef.current = true;
-                            }
-                          }
-                        }}
-                        onDragEnd={() => {
-                          setDraggedTaskId(null);
-                          setDragOverTaskCol(null);
-                          setTimeout(() => {
-                            isDraggingTaskRef.current = false;
-                            dragMouseStartRef.current = null;
-                          }, 100);
-                        }}
-                        onClick={() => {
+                        {...createTaskDragHandlers(task.id, {
+                          onCleanup: () => setDragOverTaskCol(null),
+                        })}
+                        onClick={(e) => {
+                          e.stopPropagation();
                           if (isDraggingTaskRef.current) {
                             return;
                           }
@@ -2923,7 +3064,7 @@ export default function TasksPage() {
                         }}
                         style={showField('categoria') ? { borderLeft: `4px solid ${catColor}` } : undefined}
                         className={cn(
-                          'p-3.5 rounded-xl border shadow-xs hover:shadow-md transition-all cursor-grab active:cursor-grabbing select-none group',
+                          'p-3.5 rounded-xl border shadow-xs hover:shadow-md transition-all cursor-pointer active:cursor-grabbing select-none group',
                           isDraggingThis && 'opacity-40 scale-[0.98] border-dashed border-blue-400 shadow-none',
                           isDeletionPending
                             ? 'bg-red-50/70 border-red-300 opacity-60'
@@ -3049,8 +3190,10 @@ export default function TasksPage() {
         </div>
       )}
 
-      {/* VIEW 3: CALENDAR VIEW */}
-      {viewMode === 'calendar' && (
+      {/* VIEW 3 & 4: CALENDAR VIEW & GRID (GRADE) VIEW */}
+      {(viewMode === 'calendar' || (viewMode === 'grid' && currentUser?.role !== 'CLIENTE')) && (() => {
+        const isGridMode = viewMode === 'grid' && currentUser?.role !== 'CLIENTE';
+        return (
         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-3 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 sm:mb-6 pb-4 border-b border-gray-100 dark:border-gray-700">
             <div>
@@ -3058,7 +3201,9 @@ export default function TasksPage() {
                 {currentMonthDate.toLocaleString('pt-BR', { month: 'long', year: 'numeric' })}
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Calendário mensal com prazos de entrega e cores de status
+                {isGridMode
+                  ? 'Grade mensal com miniaturas de mídia, categoria, cliente e status'
+                  : 'Calendário mensal com prazos de entrega e cores de status'}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -3186,48 +3331,10 @@ export default function TasksPage() {
 
                 const getCalendarDragHandlers = (taskId: string) =>
                   canDragCalendarTask
-                    ? {
-                        draggable: true,
-                        onMouseDown: (e: React.MouseEvent<HTMLDivElement>) => {
-                          isDraggingTaskRef.current = false;
-                          dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
-                        },
-                        onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
-                          e.stopPropagation();
-                          e.dataTransfer.setData('taskId', taskId.toString());
-                          e.dataTransfer.setData('text/plain', taskId.toString());
-                          e.dataTransfer.effectAllowed = 'move';
-                          setDraggedTaskId(taskId);
-                          if (!dragMouseStartRef.current) {
-                            dragMouseStartRef.current = { x: e.clientX, y: e.clientY };
-                          }
-                          isDraggingTaskRef.current = false;
-                        },
-                        onDrag: (e: React.DragEvent<HTMLDivElement>) => {
-                          if (e.clientX !== 0 || e.clientY !== 0) {
-                            if (
-                              dragMouseStartRef.current &&
-                              (Math.abs(e.clientX - dragMouseStartRef.current.x) > 6 ||
-                                Math.abs(e.clientY - dragMouseStartRef.current.y) > 6)
-                            ) {
-                              isDraggingTaskRef.current = true;
-                            }
-                          }
-                        },
-                        onDragEnd: (e: React.DragEvent<HTMLDivElement>) => {
-                          const wasCancelledMicroDrag =
-                            e.dataTransfer?.dropEffect === 'none' && !isDraggingTaskRef.current;
-                          setDraggedTaskId(null);
-                          setDragOverCalendarDate(null);
-                          setTimeout(() => {
-                            isDraggingTaskRef.current = false;
-                            dragMouseStartRef.current = null;
-                          }, 100);
-                          if (wasCancelledMicroDrag) {
-                            openTaskDetail(taskId);
-                          }
-                        },
-                      }
+                    ? createTaskDragHandlers(taskId, {
+                        stopPropagation: true,
+                        onCleanup: () => setDragOverCalendarDate(null),
+                      })
                     : {};
 
                 return (
@@ -3349,8 +3456,8 @@ export default function TasksPage() {
                             })}
                           </div>
 
-                          {/* Tarefas de múltiplos dias (Card + Linha até a Data Final) */}
-                          {weekMultiDayTasks.length > 0 && (
+                          {/* Tarefas de múltiplos dias (Card + Linha até a Data Final) - apenas no modo Calendário */}
+                          {!isGridMode && weekMultiDayTasks.length > 0 && (
                             <div className="relative z-10 grid grid-cols-7 gap-y-1 mt-1">
                               {weekMultiDayTasks.map((task) => {
                                 let startCol = weekDays.findIndex((d) => d.dateStr >= task.startDate);
@@ -3463,15 +3570,19 @@ export default function TasksPage() {
                             </div>
                           )}
 
-                          {/* Tarefas de 1 dia */}
+                          {/* Tarefas do dia (Calendário compacto ou Grade com miniaturas) */}
                           <div className="relative z-10 grid grid-cols-7 flex-1 mt-1 pb-1 sm:pb-1.5">
                             {weekDays.map((cell, cIdx) => {
-                              const dayTasks = normalizedTasks.filter((t) => !t.isMultiDay && t.startDate === cell.dateStr);
+                              const dayTasks = isGridMode
+                                ? normalizedTasks.filter((t) => t.endDate === cell.dateStr)
+                                : normalizedTasks.filter((t) => !t.isMultiDay && t.startDate === cell.dateStr);
                               return (
                                 <div
                                   key={cIdx}
                                   className={cn(
-                                    'px-1 sm:px-2 space-y-1 overflow-y-auto max-h-[100px] sm:max-h-[120px]',
+                                    isGridMode
+                                      ? 'px-1 sm:px-1.5 space-y-1.5 pb-1'
+                                      : 'px-1 sm:px-2 space-y-1 overflow-y-auto max-h-[100px] sm:max-h-[120px]',
                                     !cell.currentMonth && 'opacity-40'
                                   )}
                                 >
@@ -3482,7 +3593,61 @@ export default function TasksPage() {
                                     const cardBgColor = showField('status') ? task.calColor : '#334155';
                                     const showCatLine = showField('categoria') && Boolean(task.catColor);
 
+                                    if (isGridMode) {
                                       return (
+                                        <div
+                                          key={task.id}
+                                          {...getCalendarDragHandlers(task.id)}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (isDraggingTaskRef.current) return;
+                                            openTaskDetail(task.id);
+                                          }}
+                                          className={cn(
+                                            'relative overflow-hidden p-1.5 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-xs hover:shadow-md hover:border-blue-300 dark:hover:border-blue-600 transition-all cursor-pointer active:cursor-grabbing flex flex-col gap-1.5 min-w-0 select-none',
+                                            draggedTaskId === task.id && 'opacity-50 scale-[0.98]'
+                                          )}
+                                          title={`Tarefa: ${task.name}${task.catName ? ` | Categoria: ${task.catName}` : ''}${clientCompanyLabel ? ` | Cliente: ${clientCompanyLabel}` : ''} | Status: ${task.status}`}
+                                        >
+                                          {/* Título, Categoria, Cliente e Status acima da miniatura */}
+                                          <div className="flex flex-col gap-1 min-w-0">
+                                            <p className="font-bold text-[10px] sm:text-[11px] text-gray-900 dark:text-gray-100 leading-tight line-clamp-2">
+                                              {task.name}
+                                            </p>
+                                            <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                              {task.catName && (
+                                                <span
+                                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] sm:text-[9px] font-semibold text-white truncate max-w-full leading-none"
+                                                  style={{ backgroundColor: task.catColor || '#3b82f6' }}
+                                                >
+                                                  {task.catName}
+                                                </span>
+                                              )}
+                                              <span
+                                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[8px] sm:text-[9px] font-bold text-white shrink-0 leading-none"
+                                                style={{ backgroundColor: task.calColor }}
+                                              >
+                                                {task.status}
+                                              </span>
+                                            </div>
+                                            {clientCompanyLabel && (
+                                              <p className="text-[9px] sm:text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate leading-tight">
+                                                {clientCompanyLabel}
+                                              </p>
+                                            )}
+                                          </div>
+
+                                          {/* Miniatura única da mídia */}
+                                          <GridTaskMediaThumbnail
+                                            url={(task as any).cover_image_url}
+                                            mediaType={(task as any).cover_media_type}
+                                            title={task.name}
+                                          />
+                                        </div>
+                                      );
+                                    }
+
+                                    return (
                                       <div
                                         key={task.id}
                                         {...getCalendarDragHandlers(task.id)}
@@ -3561,7 +3726,8 @@ export default function TasksPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ======================================================== */}
       {/* TASK DETAIL MODAL / DRAWER                               */}
