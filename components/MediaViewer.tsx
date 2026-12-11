@@ -35,43 +35,13 @@ export default function MediaViewer({
 }: MediaViewerProps) {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [zoomLevel, setZoomLevel] = useState(1);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [imgError, setImgError] = useState(false);
 
-  useEffect(() => {
-    setCurrentIndex(initialIndex);
-    setZoomLevel(1);
-    setImgError(false);
-  }, [initialIndex, isOpen]);
-
-  // Handle keyboard navigation
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowRight') handleNext();
-      if (e.key === 'ArrowLeft') handlePrev();
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, currentIndex, mediaList.length]);
-
-  if (!isOpen || !mediaList || mediaList.length === 0) return null;
-
-  const currentMedia = mediaList[currentIndex] || mediaList[0];
-  const { embedUrl, isIframe, canEmbed } = getEmbedInfo(currentMedia.url, currentMedia.media_type);
-  const isGDrive = Boolean(getGoogleDriveFileId(currentMedia.url));
-  const detectedType = currentMedia.media_type && currentMedia.media_type !== 'other'
-    ? currentMedia.media_type
-    : detectMediaType(currentMedia.url);
-  const isVideo = detectedType === 'video' || (isGDrive && (/\.(mp4|webm|mov|avi|mkv|m4v)(\?.*)?$/i.test(currentMedia.url) || currentMedia.url.toLowerCase().includes('video')));
-  const isImage = detectedType === 'image' || (isGDrive && !isVideo);
-
-  const cleanUrl = (currentMedia.url || '').toLowerCase();
-  const titleClean = (currentMedia.title || '').toLowerCase();
-  const descClean = (currentMedia.description || '').toLowerCase();
+  const safeCurrentMedia =
+    isOpen && mediaList && mediaList.length > 0 ? mediaList[currentIndex] || mediaList[0] : null;
+  const cleanUrl = (safeCurrentMedia?.url || '').toLowerCase();
+  const titleClean = (safeCurrentMedia?.title || '').toLowerCase();
+  const descClean = (safeCurrentMedia?.description || '').toLowerCase();
 
   const isInitiallyVertical =
     defaultIsVertical ?? (
@@ -97,9 +67,46 @@ export default function MediaViewer({
   const [naturalAspect, setNaturalAspect] = useState<string | null>(null);
 
   useEffect(() => {
+    setCurrentIndex(initialIndex);
+    setZoomLevel(1);
+    setImgError(false);
+  }, [initialIndex, isOpen]);
+
+  useEffect(() => {
     setIsVertical(Boolean(isInitiallyVertical));
     setNaturalAspect(null);
-  }, [currentMedia.id, isInitiallyVertical]);
+  }, [safeCurrentMedia?.id, isInitiallyVertical]);
+
+  // Handle keyboard navigation
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowRight') {
+        setCurrentIndex((prev) => (prev < mediaList.length - 1 ? prev + 1 : prev));
+        setZoomLevel(1);
+      }
+      if (e.key === 'ArrowLeft') {
+        setCurrentIndex((prev) => (prev > 0 ? prev - 1 : prev));
+        setZoomLevel(1);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, mediaList.length, onClose]);
+
+  if (!isOpen || !safeCurrentMedia) return null;
+
+  const currentMedia = safeCurrentMedia;
+  const { embedUrl, isIframe, canEmbed } = getEmbedInfo(currentMedia.url, currentMedia.media_type);
+  const isGDrive = Boolean(getGoogleDriveFileId(currentMedia.url));
+  const detectedType = currentMedia.media_type && currentMedia.media_type !== 'other'
+    ? currentMedia.media_type
+    : detectMediaType(currentMedia.url);
+  const isVideo = detectedType === 'video' || (isGDrive && (/\.(mp4|webm|mov|avi|mkv|m4v)(\?.*)?$/i.test(currentMedia.url) || currentMedia.url.toLowerCase().includes('video')));
+  const isImage = detectedType === 'image' || (isGDrive && !isVideo);
 
   const handleVideoLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const video = e.currentTarget;
@@ -152,7 +159,7 @@ export default function MediaViewer({
         {/* Action Controls */}
         <div className="flex items-center gap-2">
           {/* Zoom controls for image */}
-          {currentMedia.media_type === 'image' && (
+          {isImage && (
             <div className="flex items-center bg-white/10 rounded-lg p-1 mr-2">
               <button
                 onClick={() => setZoomLevel(prev => Math.max(prev - 0.25, 0.5))}
@@ -272,6 +279,7 @@ export default function MediaViewer({
                 <img
                   src={embedUrl}
                   alt={currentMedia.title}
+                  referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
                   className="max-w-full max-h-[80vh] object-contain rounded-xl shadow-2xl select-none"
                   draggable={false}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import ModalPortal from '@/components/ModalPortal';
 import SafeModalBackdrop from '@/components/SafeModalBackdrop';
 import ConfirmModal from '@/components/ConfirmModal';
@@ -45,6 +45,7 @@ import { formatDate, formatCurrency, cn } from '@/lib/utils';
 import { useSessionState } from '@/lib/useSessionState';
 import { detectMediaType, extractMediaFileName, getGoogleDriveFileId, getDropboxDirectUrl, getEmbedInfo } from '@/lib/media';
 import MediaViewer from '@/components/MediaViewer';
+import MediaThumbnail from '@/components/MediaThumbnail';
 import TaskTimeTracker from '@/components/TaskTimeTracker';
 import RichTextEditor from '@/components/RichTextEditor';
 import ClientPortalView from '@/components/ClientPortalView';
@@ -158,106 +159,6 @@ function TaskImagePreviewCard({
           </>
         )}
       </div>
-    </div>
-  );
-}
-
-function GridTaskMediaThumbnail({
-  url,
-  mediaType,
-  title,
-}: {
-  url?: string | null;
-  mediaType?: string | null;
-  title: string;
-}) {
-  const [imgAttempt, setImgAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setImgAttempt(0);
-    setFailed(false);
-  }, [url]);
-
-  if (!url) {
-    return (
-      <div className="w-full h-14 sm:h-16 rounded-lg bg-gray-100 dark:bg-gray-700/60 border border-dashed border-gray-200 dark:border-gray-600 flex items-center justify-center gap-1.5 text-gray-400 dark:text-gray-500">
-        <ImageIcon size={13} />
-        <span className="text-[9px] sm:text-[10px] font-medium">Sem mídia</span>
-      </div>
-    );
-  }
-
-  const resolvedType = (mediaType || detectMediaType(url)) as any;
-  const gDriveId = getGoogleDriveFileId(url);
-  const dropboxDirectUrl = getDropboxDirectUrl(url);
-  const embedInfo = resolvedType === 'video' ? getEmbedInfo(url, 'video') : null;
-
-  if (resolvedType === 'document') {
-    return (
-      <div className="w-full h-14 sm:h-16 rounded-lg bg-slate-100 dark:bg-slate-700/70 border border-slate-200 dark:border-slate-600 flex items-center justify-center gap-1.5 text-slate-600 dark:text-slate-300">
-        <FileText size={14} />
-        <span className="text-[9px] sm:text-[10px] font-semibold">Documento</span>
-      </div>
-    );
-  }
-
-  const candidateUrls: string[] = [];
-  if (resolvedType === 'image') {
-    if (gDriveId) {
-      candidateUrls.push(
-        `https://lh3.googleusercontent.com/d/${gDriveId}`,
-        `https://drive.google.com/thumbnail?id=${gDriveId}&sz=w600`
-      );
-    } else if (dropboxDirectUrl) {
-      candidateUrls.push(dropboxDirectUrl);
-    } else {
-      candidateUrls.push(url);
-    }
-  } else if (resolvedType === 'video') {
-    if (embedInfo?.embedUrl?.includes('youtube.com/embed/')) {
-      const ytId = embedInfo.embedUrl.split('/embed/')[1]?.split('?')[0];
-      if (ytId) candidateUrls.push(`https://img.youtube.com/vi/${ytId}/mqdefault.jpg`);
-    } else if (gDriveId) {
-      candidateUrls.push(`https://drive.google.com/thumbnail?id=${gDriveId}&sz=w600`);
-    }
-  }
-
-  const currentSrc = candidateUrls[imgAttempt];
-
-  if (!currentSrc || failed) {
-    return (
-      <div className="w-full h-16 sm:h-20 rounded-lg bg-gray-900/90 flex items-center justify-center gap-1.5 text-white/80">
-        {resolvedType === 'video' ? <Film size={15} /> : <ImageIcon size={15} />}
-        <span className="text-[9px] sm:text-[10px] font-semibold">
-          {resolvedType === 'video' ? 'Vídeo' : 'Mídia'}
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative w-full h-20 sm:h-24 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-900 border border-gray-200/80 dark:border-gray-700">
-      <img
-        src={currentSrc}
-        alt={title}
-        referrerPolicy="no-referrer"
-        draggable={false}
-        loading="lazy"
-        onError={() => {
-          if (imgAttempt < candidateUrls.length - 1) {
-            setImgAttempt((prev) => prev + 1);
-          } else {
-            setFailed(true);
-          }
-        }}
-        className="w-full h-full object-cover select-none"
-      />
-      {resolvedType === 'video' && (
-        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[8px] font-bold flex items-center gap-0.5">
-          <Film size={9} /> Vídeo
-        </span>
-      )}
     </div>
   );
 }
@@ -1005,6 +906,42 @@ export default function TasksPage() {
     }
   }, [initialTaskId]);
 
+  const applyTaskDetailData = (taskData: any, cleanId: string, originalId?: string) => {
+    const normalizedMedia = taskData.media || taskData.media_links || [];
+    const pendingStatus = pendingStatusRef.current[cleanId];
+    const firstCover = normalizedMedia.find((m: any) => m.media_type === 'image') || normalizedMedia[0] || null;
+    setSelectedMediaId((prevId) => {
+      if (prevId && normalizedMedia.some((m: any) => m.id === prevId)) return prevId;
+      return normalizedMedia[0]?.id || null;
+    });
+    setSelectedTask((prev: any) => {
+      if (selectedTaskIdRef.current !== cleanId) return null;
+      return {
+        ...(prev || {}),
+        ...taskData,
+        ...(pendingStatus ? { status: pendingStatus } : {}),
+        media: normalizedMedia,
+        media_links: normalizedMedia,
+      };
+    });
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === cleanId || (originalId && t.id === originalId)
+          ? {
+              ...t,
+              ...taskData,
+              ...(pendingStatus ? { status: pendingStatus } : {}),
+              media: normalizedMedia,
+              media_links: normalizedMedia,
+              media_links_count: normalizedMedia.length,
+              cover_image_url: firstCover?.url || null,
+              cover_media_type: firstCover?.media_type || null,
+            }
+          : t
+      )
+    );
+  };
+
   const openTaskDetail = async (taskId: string) => {
     if (!taskId) return;
     const cleanId = taskId.toString().replace(/^task-/, '');
@@ -1045,7 +982,7 @@ export default function TasksPage() {
 
     try {
       setLoadingDetail(true);
-      const res = await fetch(`/api/tasks/${cleanId}`);
+      const res = await fetch(`/api/tasks/${cleanId}`, { cache: 'no-store' });
       if (selectedTaskIdRef.current !== cleanId || openRequestSeqRef.current !== reqSeq) {
         return;
       }
@@ -1054,37 +991,7 @@ export default function TasksPage() {
         if (selectedTaskIdRef.current !== cleanId || openRequestSeqRef.current !== reqSeq) {
           return;
         }
-        const taskData = data.task || data;
-        const normalizedMedia = taskData.media || taskData.media_links || [];
-        const pendingStatus = pendingStatusRef.current[cleanId];
-        setSelectedMediaId((prevId) => {
-          if (prevId && normalizedMedia.some((m: any) => m.id === prevId)) return prevId;
-          return normalizedMedia[0]?.id || null;
-        });
-        setSelectedTask((prev: any) => {
-          if (selectedTaskIdRef.current !== cleanId) return null;
-          return {
-            ...(prev || {}),
-            ...taskData,
-            ...(pendingStatus ? { status: pendingStatus } : {}),
-            media: normalizedMedia,
-            media_links: normalizedMedia,
-          };
-        });
-        setTasks((prev) =>
-          prev.map((t) =>
-            t.id === cleanId || t.id === taskId
-              ? {
-                  ...t,
-                  ...taskData,
-                  ...(pendingStatus ? { status: pendingStatus } : {}),
-                  media: normalizedMedia,
-                  media_links: normalizedMedia,
-                  media_links_count: normalizedMedia.length,
-                }
-              : t
-          )
-        );
+        applyTaskDetailData(data.task || data, cleanId, taskId);
       }
     } catch (err) {
       console.error('Erro ao abrir detalhes da tarefa:', err);
@@ -1101,42 +1008,12 @@ export default function TasksPage() {
     if (selectedTaskIdRef.current !== cleanId) return;
 
     try {
-      const res = await fetch(`/api/tasks/${cleanId}`);
+      const res = await fetch(`/api/tasks/${cleanId}`, { cache: 'no-store' });
       if (selectedTaskIdRef.current !== cleanId) return;
       if (res.ok) {
         const data = await res.json();
         if (selectedTaskIdRef.current !== cleanId) return;
-        const taskData = data.task || data;
-        const normalizedMedia = taskData.media || taskData.media_links || [];
-        const pendingStatus = pendingStatusRef.current[cleanId];
-        setSelectedMediaId((prevId) => {
-          if (prevId && normalizedMedia.some((m: any) => m.id === prevId)) return prevId;
-          return normalizedMedia[0]?.id || null;
-        });
-        setSelectedTask((prev: any) => {
-          if (!prev || selectedTaskIdRef.current !== cleanId) return null;
-          return {
-            ...prev,
-            ...taskData,
-            ...(pendingStatus ? { status: pendingStatus } : {}),
-            media: normalizedMedia,
-            media_links: normalizedMedia,
-          };
-        });
-        setTasks((prev) =>
-          prev.map((t) =>
-            t.id === cleanId || t.id === taskId
-              ? {
-                  ...t,
-                  ...taskData,
-                  ...(pendingStatus ? { status: pendingStatus } : {}),
-                  media: normalizedMedia,
-                  media_links: normalizedMedia,
-                  media_links_count: normalizedMedia.length,
-                }
-              : t
-          )
-        );
+        applyTaskDetailData(data.task || data, cleanId, taskId);
       }
     } catch (err) {
       console.error('Erro ao atualizar detalhes da tarefa:', err);
@@ -1468,27 +1345,15 @@ export default function TasksPage() {
 
       // Se o usuário digitou/colou uma mídia nova no modal de edição e clicou direto em Salvar Alterações, adiciona automaticamente
       if (editNewMedia.url?.trim()) {
-        const detectedType =
-          editNewMedia.media_type && editNewMedia.media_type !== 'other'
-            ? editNewMedia.media_type
-            : detectMediaType(editNewMedia.url);
-        const titleToSend =
-          editNewMedia.title?.trim() ||
-          extractMediaFileName(editNewMedia.url, detectedType);
-
-        await fetch(`/api/tasks/${cleanId}/media`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            url: editNewMedia.url.trim(),
-            title: titleToSend,
-            media_type: detectedType,
-          }),
+        await submitTaskMediaLink(cleanId, {
+          url: editNewMedia.url,
+          title: editNewMedia.title,
+          media_type: editNewMedia.media_type,
         });
         setEditNewMedia({ title: '', url: '', media_type: 'other' });
       }
 
-      const res = await fetch(`/api/tasks/${selectedTask.id}`, {
+      const res = await fetch(`/api/tasks/${cleanId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1500,8 +1365,8 @@ export default function TasksPage() {
       if (res.ok) {
         setShowEditTaskModal(false);
         setEditChecklistItemText('');
-        await refreshOpenTaskDetail(selectedTask.id);
-        const tRes = await fetch('/api/tasks');
+        await refreshOpenTaskDetail(cleanId);
+        const tRes = await fetch('/api/tasks?limit=1000', { cache: 'no-store' });
         if (tRes.ok) {
           const t = await tRes.json();
           setTasks(t.tasks || t.data || []);
@@ -1587,57 +1452,86 @@ export default function TasksPage() {
     }
   };
 
+  const submitTaskMediaLink = async (
+    cleanId: string,
+    payload: { url: string; title?: string; description?: string; media_type?: string }
+  ) => {
+    const detectedType =
+      payload.media_type && payload.media_type !== 'other'
+        ? payload.media_type
+        : detectMediaType(payload.url);
+
+    const titleToSend =
+      payload.title?.trim() ||
+      extractMediaFileName(payload.url, detectedType);
+
+    const res = await fetch(`/api/tasks/${cleanId}/media`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: payload.url.trim(),
+        title: titleToSend,
+        ...(payload.description !== undefined ? { description: payload.description } : {}),
+        media_type: detectedType,
+      }),
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      return { ok: false as const, error: errData.error || 'Erro ao adicionar link de mídia.' };
+    }
+
+    const data = await res.json().catch(() => ({}));
+    const created = data.media;
+    if (created) {
+      setSelectedMediaId(created.id);
+      setSelectedTask((prev: any) => {
+        if (!prev) return null;
+        const prevList = (prev.media || prev.media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
+        const nextList = [...prevList, created];
+        return { ...prev, media: nextList, media_links: nextList };
+      });
+      setTasks((prev) =>
+        prev.map((t) => {
+          if (t.id === cleanId || t.id === selectedTask?.id) {
+            const prevList = ((t as any).media || (t as any).media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
+            const nextList = [...prevList, created];
+            const firstCover = nextList.find((m: any) => m.media_type === 'image') || nextList[0] || null;
+            return {
+              ...t,
+              media: nextList,
+              media_links: nextList,
+              media_links_count: nextList.length,
+              ...(firstCover ? { cover_image_url: firstCover.url, cover_media_type: firstCover.media_type } : {}),
+            } as any;
+          }
+          return t;
+        })
+      );
+    }
+
+    return { ok: true as const };
+  };
+
   const handleAddMedia = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTask || !newMedia.url?.trim()) return;
 
     try {
-      const detectedType = newMedia.media_type && newMedia.media_type !== 'other'
-        ? newMedia.media_type
-        : detectMediaType(newMedia.url);
-
-      const titleToSend = extractMediaFileName(newMedia.url, detectedType);
-
       const cleanId = (selectedTask.id || '').toString().replace(/^task-/, '');
-      const res = await fetch(`/api/tasks/${cleanId}/media`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...newMedia,
-          url: newMedia.url.trim(),
-          title: titleToSend,
-          media_type: detectedType,
-        }),
+      const result = await submitTaskMediaLink(cleanId, {
+        url: newMedia.url,
+        title: newMedia.title,
+        description: newMedia.description,
+        media_type: newMedia.media_type,
       });
 
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const created = data.media;
-        if (created) {
-          setSelectedMediaId(created.id);
-          setSelectedTask((prev: any) => {
-            if (!prev) return null;
-            const prevList = (prev.media || prev.media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
-            const nextList = [...prevList, created];
-            return { ...prev, media: nextList, media_links: nextList };
-          });
-          setTasks((prev) =>
-            prev.map((t) => {
-              if (t.id === cleanId || t.id === selectedTask.id) {
-                const prevList = ((t as any).media || (t as any).media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
-                const nextList = [...prevList, created];
-                return { ...t, media: nextList, media_links: nextList, media_links_count: nextList.length } as any;
-              }
-              return t;
-            })
-          );
-        }
+      if (result.ok) {
         setShowAddMediaModal(false);
         setNewMedia({ title: '', url: '', description: '', media_type: 'other' });
         await refreshOpenTaskDetail(cleanId);
       } else {
-        const errData = await res.json().catch(() => ({}));
-        alert(errData.error || 'Erro ao adicionar link de mídia.');
+        alert(result.error);
       }
     } catch (err) {
       console.error(err);
@@ -1650,53 +1544,18 @@ export default function TasksPage() {
 
     try {
       setAddingEditMedia(true);
-      const detectedType =
-        editNewMedia.media_type && editNewMedia.media_type !== 'other'
-          ? editNewMedia.media_type
-          : detectMediaType(editNewMedia.url);
-
-      const titleToSend =
-        editNewMedia.title?.trim() ||
-        extractMediaFileName(editNewMedia.url, detectedType);
-
       const cleanId = (selectedTask.id || '').toString().replace(/^task-/, '');
-      const res = await fetch(`/api/tasks/${cleanId}/media`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: editNewMedia.url.trim(),
-          title: titleToSend,
-          media_type: detectedType,
-        }),
+      const result = await submitTaskMediaLink(cleanId, {
+        url: editNewMedia.url,
+        title: editNewMedia.title,
+        media_type: editNewMedia.media_type,
       });
 
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const created = data.media;
-        if (created) {
-          setSelectedMediaId(created.id);
-          setSelectedTask((prev: any) => {
-            if (!prev) return null;
-            const prevList = (prev.media || prev.media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
-            const nextList = [...prevList, created];
-            return { ...prev, media: nextList, media_links: nextList };
-          });
-          setTasks((prev) =>
-            prev.map((t) => {
-              if (t.id === cleanId || t.id === selectedTask.id) {
-                const prevList = ((t as any).media || (t as any).media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
-                const nextList = [...prevList, created];
-                return { ...t, media: nextList, media_links: nextList, media_links_count: nextList.length } as any;
-              }
-              return t;
-            })
-          );
-        }
+      if (result.ok) {
         setEditNewMedia({ title: '', url: '', media_type: 'other' });
         await refreshOpenTaskDetail(cleanId);
       } else {
-        const errData = await res.json().catch(() => ({}));
-        alert(errData.error || 'Erro ao adicionar link de mídia.');
+        alert(result.error);
       }
     } catch (err) {
       console.error(err);
@@ -1712,6 +1571,7 @@ export default function TasksPage() {
     const cleanId = (selectedTask.id || '').toString().replace(/^task-/, '');
     const previousMedia = selectedTask.media || selectedTask.media_links || [];
     const updatedMedia = previousMedia.filter((m: any) => m.id !== mediaId);
+    const nextCover = updatedMedia.find((m: any) => m.media_type === 'image') || updatedMedia[0] || null;
 
     // Atualização otimista imediata na tarefa selecionada e na lista
     setRemovingMediaId(mediaId);
@@ -1724,7 +1584,14 @@ export default function TasksPage() {
     setTasks((prev) =>
       prev.map((t) =>
         t.id === cleanId || t.id === selectedTask.id
-          ? ({ ...t, media: updatedMedia, media_links: updatedMedia, media_links_count: updatedMedia.length } as any)
+          ? ({
+              ...t,
+              media: updatedMedia,
+              media_links: updatedMedia,
+              media_links_count: updatedMedia.length,
+              cover_image_url: nextCover?.url || null,
+              cover_media_type: nextCover?.media_type || null,
+            } as any)
           : t
       )
     );
@@ -1993,36 +1860,126 @@ export default function TasksPage() {
     return 'Não iniciada';
   };
 
-  // Filter tasks
-  const filteredTasks = tasks.filter((t) => {
-    const s = (t.status || '').toLowerCase();
-    const normStatus = normalizeTaskStatusToColumn(t.status);
-    if (filterParam === 'abertas') {
-      if (normStatus === 'Concluída' || normStatus === 'Aprovada') return false;
-    } else if (filterParam === 'aprovacao') {
-      if (normStatus !== 'Em aprovação' && normStatus !== 'Pré-produção') return false;
-    } else if (filterParam === 'atrasadas') {
-      if (!isTaskOverdue(t)) return false;
-    }
+  // Filter & sort tasks (memoized to avoid re-running on unrelated UI hovers/renders)
+  const filteredTasks = useMemo(() => {
+    const list = tasks.filter((t) => {
+      const normStatus = normalizeTaskStatusToColumn(t.status);
+      if (filterParam === 'abertas') {
+        if (normStatus === 'Concluída' || normStatus === 'Aprovada') return false;
+      } else if (filterParam === 'aprovacao') {
+        if (normStatus !== 'Em aprovação' && normStatus !== 'Pré-produção') return false;
+      } else if (filterParam === 'atrasadas') {
+        if (!isTaskOverdue(t)) return false;
+      }
 
-    if (statusFilter && normStatus !== statusFilter && t.status !== statusFilter) return false;
-    if (clientFilter && t.client_id !== clientFilter) return false;
-    if (categoryFilter) {
-      const catObj = categories.find((c) => c.id === categoryFilter);
-      const matchesCatId = t.category_id === categoryFilter;
-      const matchesCatName = Boolean(
-        catObj?.name &&
-          ((t.category_name && t.category_name.toLowerCase() === catObj.name.toLowerCase()) ||
-            (t.category_id && t.category_id.toLowerCase() === catObj.name.toLowerCase()))
-      );
-      if (!matchesCatId && !matchesCatName) return false;
-    }
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      return (t.name || '').toLowerCase().includes(q) || Boolean(t.client_name && t.client_name.toLowerCase().includes(q));
-    }
-    return true;
-  });
+      if (statusFilter && normStatus !== statusFilter && t.status !== statusFilter) return false;
+      if (clientFilter && t.client_id !== clientFilter) return false;
+      if (categoryFilter) {
+        const catObj = categories.find((c) => c.id === categoryFilter);
+        const matchesCatId = t.category_id === categoryFilter;
+        const matchesCatName = Boolean(
+          catObj?.name &&
+            ((t.category_name && t.category_name.toLowerCase() === catObj.name.toLowerCase()) ||
+              (t.category_id && t.category_id.toLowerCase() === catObj.name.toLowerCase()))
+        );
+        if (!matchesCatId && !matchesCatName) return false;
+      }
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        return (t.name || '').toLowerCase().includes(q) || Boolean(t.client_name && t.client_name.toLowerCase().includes(q));
+      }
+      return true;
+    });
+
+    const getSortTextValue = (task: any, column: Exclude<TaskSortColumn, 'entrega'>): string => {
+      switch (column) {
+        case 'tipo':
+          return getTaskStageInfo(task).label;
+        case 'empresa': {
+          const { personName, companyName } = getTaskClientAndCompany(task);
+          return companyName || personName || '';
+        }
+        case 'status':
+          return String(task.status || '').trim();
+        case 'categoria': {
+          const catObj = categories.find((c) => c.id === task.category_id || c.name === task.category_name);
+          return String(task.category_name || catObj?.name || '').trim();
+        }
+      }
+    };
+
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const ONE_DAY = 1000 * 60 * 60 * 24;
+
+    list.sort((a, b) => {
+      const compareByName = () => (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' });
+
+      if (sortConfig) {
+        if (sortConfig.column === 'entrega') {
+          const rawDateA = a.delivery_date || (a as any).due_date;
+          const rawDateB = b.delivery_date || (b as any).due_date;
+          if (!rawDateA && !rawDateB) return compareByName();
+          if (!rawDateA) return 1;
+          if (!rawDateB) return -1;
+
+          const timeA = new Date(String(rawDateA).split('T')[0] + 'T00:00:00').getTime();
+          const timeB = new Date(String(rawDateB).split('T')[0] + 'T00:00:00').getTime();
+          if (Number.isNaN(timeA) && Number.isNaN(timeB)) return compareByName();
+          if (Number.isNaN(timeA)) return 1;
+          if (Number.isNaN(timeB)) return -1;
+
+          if (timeA !== timeB) {
+            return sortConfig.direction === 'desc' ? timeB - timeA : timeA - timeB;
+          }
+          return compareByName();
+        }
+
+        const valA = getSortTextValue(a, sortConfig.column);
+        const valB = getSortTextValue(b, sortConfig.column);
+        if (!valA && !valB) return compareByName();
+        if (!valA) return 1;
+        if (!valB) return -1;
+
+        const cmp = valA.localeCompare(valB, 'pt-BR', { sensitivity: 'base' });
+        if (cmp !== 0) {
+          return sortConfig.direction === 'asc' ? cmp : -cmp;
+        }
+        return compareByName();
+      }
+
+      const rawDateA = a.delivery_date || (a as any).due_date;
+      const rawDateB = b.delivery_date || (b as any).due_date;
+
+      if (!rawDateA && !rawDateB) return (a.name || '').localeCompare(b.name || '');
+      if (!rawDateA) return 1;
+      if (!rawDateB) return -1;
+
+      const timeA = new Date(rawDateA.split('T')[0] + 'T00:00:00').getTime();
+      const timeB = new Date(rawDateB.split('T')[0] + 'T00:00:00').getTime();
+
+      const diffDaysA = Math.round((timeA - today) / ONE_DAY);
+      const diffDaysB = Math.round((timeB - today) / ONE_DAY);
+
+      const getScore = (diff: number, task: any) => {
+        const isDone = (task.status || '').toLowerCase().includes('conclu') || (task.status || '').toLowerCase().includes('aprovad');
+        if (isDone && diff < 0) return 100000 + Math.abs(diff);
+        if (diff < 0) return Math.abs(diff) - 0.5;
+        return diff;
+      };
+
+      const scoreA = getScore(diffDaysA, a);
+      const scoreB = getScore(diffDaysB, b);
+
+      if (scoreA !== scoreB) {
+        return scoreA - scoreB;
+      }
+
+      return (a.name || '').localeCompare(b.name || '');
+    });
+
+    return list;
+  }, [tasks, filterParam, statusFilter, clientFilter, categoryFilter, categories, searchQuery, sortConfig]);
 
   // Se o mês atual do calendário não possuir nenhuma tarefa, mas houver tarefas em outro mês, alinha automaticamente o calendário na primeira carga
   useEffect(() => {
@@ -2049,102 +2006,6 @@ export default function TasksPage() {
       }
     }
   }, [tasks]);
-
-  const getSortTextValue = (task: any, column: Exclude<TaskSortColumn, 'entrega'>): string => {
-    switch (column) {
-      case 'tipo':
-        return getTaskStageInfo(task).label;
-      case 'empresa': {
-        const { personName, companyName } = getTaskClientAndCompany(task);
-        return companyName || personName || '';
-      }
-      case 'status':
-        return String(task.status || '').trim();
-      case 'categoria': {
-        const catObj = categories.find((c) => c.id === task.category_id || c.name === task.category_name);
-        return String(task.category_name || catObj?.name || '').trim();
-      }
-    }
-  };
-
-  // Ordenação: customizada por coluna salva ou padrão (data de entrega mais próxima da atual)
-  filteredTasks.sort((a, b) => {
-    const compareByName = () => (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' });
-
-    if (sortConfig) {
-      if (sortConfig.column === 'entrega') {
-        const rawDateA = a.delivery_date || (a as any).due_date;
-        const rawDateB = b.delivery_date || (b as any).due_date;
-        if (!rawDateA && !rawDateB) return compareByName();
-        if (!rawDateA) return 1;
-        if (!rawDateB) return -1;
-
-        const timeA = new Date(String(rawDateA).split('T')[0] + 'T00:00:00').getTime();
-        const timeB = new Date(String(rawDateB).split('T')[0] + 'T00:00:00').getTime();
-        if (Number.isNaN(timeA) && Number.isNaN(timeB)) return compareByName();
-        if (Number.isNaN(timeA)) return 1;
-        if (Number.isNaN(timeB)) return -1;
-
-        if (timeA !== timeB) {
-          return sortConfig.direction === 'desc' ? timeB - timeA : timeA - timeB;
-        }
-        return compareByName();
-      }
-
-      const valA = getSortTextValue(a, sortConfig.column);
-      const valB = getSortTextValue(b, sortConfig.column);
-      if (!valA && !valB) return compareByName();
-      if (!valA) return 1;
-      if (!valB) return -1;
-
-      const cmp = valA.localeCompare(valB, 'pt-BR', { sensitivity: 'base' });
-      if (cmp !== 0) {
-        return sortConfig.direction === 'asc' ? cmp : -cmp;
-      }
-      return compareByName();
-    }
-
-    const rawDateA = a.delivery_date || (a as any).due_date;
-    const rawDateB = b.delivery_date || (b as any).due_date;
-
-    // Tarefas sem data de entrega ficam no final
-    if (!rawDateA && !rawDateB) return (a.name || '').localeCompare(b.name || '');
-    if (!rawDateA) return 1;
-    if (!rawDateB) return -1;
-
-    const timeA = new Date(rawDateA.split('T')[0] + 'T00:00:00').getTime();
-    const timeB = new Date(rawDateB.split('T')[0] + 'T00:00:00').getTime();
-
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const ONE_DAY = 1000 * 60 * 60 * 24;
-
-    const diffDaysA = Math.round((timeA - today) / ONE_DAY);
-    const diffDaysB = Math.round((timeB - today) / ONE_DAY);
-
-    const getScore = (diff: number, task: any) => {
-      const isDone = (task.status || '').toLowerCase().includes('conclu') || (task.status || '').toLowerCase().includes('aprovad');
-      // Concluídas com data passada vão para o final
-      if (isDone && diff < 0) {
-        return 100000 + Math.abs(diff);
-      }
-      // Atrasadas não concluídas (diff < 0): urgência máxima por proximidade a hoje (ontem = 0.5, anteontem = 1.5)
-      if (diff < 0) {
-        return Math.abs(diff) - 0.5;
-      }
-      // Hoje (diff = 0) e datas futuras próximas (diff = 1, 2, 3...): mais próximas primeiro
-      return diff;
-    };
-
-    const scoreA = getScore(diffDaysA, a);
-    const scoreB = getScore(diffDaysB, b);
-
-    if (scoreA !== scoreB) {
-      return scoreA - scoreB;
-    }
-
-    return (a.name || '').localeCompare(b.name || '');
-  });
 
   if (currentUser?.role === 'CLIENTE') {
     return (
@@ -3638,10 +3499,11 @@ export default function TasksPage() {
                                           </div>
 
                                           {/* Miniatura única da mídia */}
-                                          <GridTaskMediaThumbnail
+                                          <MediaThumbnail
                                             url={(task as any).cover_image_url}
                                             mediaType={(task as any).cover_media_type}
                                             title={task.name}
+                                            variant="card"
                                           />
                                         </div>
                                       );
@@ -3832,7 +3694,7 @@ export default function TasksPage() {
                   "w-full h-full sm:h-[94vh] sm:max-h-[96vh] sm:rounded-2xl bg-white dark:bg-gray-900 shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-300 transition-all",
                   hasLateralPreviews
                     ? "sm:max-w-5xl md:max-w-6xl lg:max-w-7xl xl:max-w-[1550px] 2xl:max-w-[1720px]"
-                    : "sm:max-w-2xl"
+                    : "sm:max-w-3xl lg:max-w-4xl"
                 )}
               >
                 {/* Modal Header */}
@@ -3871,11 +3733,11 @@ export default function TasksPage() {
 
                 {/* Modal Body & Lateral Preview */}
                 <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-                  {/* Left Column: Task Details */}
-                  <div className="flex-1 overflow-y-auto p-6 space-y-6 min-w-0 bg-white dark:bg-gray-900">
+                  {/* Left Column: Task Details (Flex + responsive order para Mobile e Desktop) */}
+                  <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col gap-5 min-w-0 bg-white dark:bg-gray-900">
               {/* Deletion Pending Alert */}
               {selectedTask.deletion_request_status === 'pending' && (
-                <div className="p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
+                <div className="order-1 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
                   <AlertTriangle className="text-red-600 flex-shrink-0 mt-0.5" size={18} />
                   <div className="flex-1">
                     <p className="text-xs font-bold text-red-800">Exclusão Solicitada</p>
@@ -3897,7 +3759,7 @@ export default function TasksPage() {
               )}
 
               {/* Status and Action Buttons */}
-              <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="order-1 p-4 bg-gray-50 rounded-xl border border-gray-100 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-semibold text-gray-600">Status Atual:</span>
                   <select
@@ -3951,8 +3813,8 @@ export default function TasksPage() {
                 )}
               </div>
 
-              {/* Task Details Info */}
-              <div className="grid grid-cols-2 gap-4 text-xs">
+              {/* Task Details Info (Prazo de Entrega e Valor do Serviço) */}
+              <div className="order-2 grid grid-cols-2 gap-4 text-xs">
                 <div className="p-3 bg-gray-50 dark:bg-gray-800/60 rounded-xl border border-gray-100 dark:border-gray-700/60">
                   <span className="text-gray-500 dark:text-gray-400 font-medium">Prazo de Entrega:</span>
                   <p className="font-bold text-gray-900 dark:text-gray-100 mt-1">{formatDate(selectedTask.delivery_date)}</p>
@@ -4001,12 +3863,82 @@ export default function TasksPage() {
                 </div>
               </div>
 
-              {/* TIME TRACKER */}
-              <TaskTimeTracker taskId={selectedTask.id} currentUser={currentUser} />
+              {/* Pré-visualização da Mídia Inserida no Mobile (logo após Prazo de Entrega e Valor do Serviço) */}
+              {hasLateralPreviews && activeMedia && (
+                <div ref={previewSectionRef} className="order-3 block lg:hidden space-y-3">
+                  <div className="flex items-center justify-between pb-2 border-b border-gray-200 dark:border-gray-700">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                      Mídia Inserida
+                    </span>
 
-              {/* Description */}
+                    {taskMediaList.length > 1 && (
+                      <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded-lg border border-gray-200 dark:border-gray-700">
+                        <button
+                          type="button"
+                          disabled={taskMediaList.indexOf(activeMedia) <= 0}
+                          onClick={() => {
+                            const curIdx = taskMediaList.indexOf(activeMedia);
+                            if (curIdx > 0) {
+                              setSelectedMediaId(taskMediaList[curIdx - 1].id);
+                            }
+                          }}
+                          className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-gray-600 dark:text-gray-300"
+                          title="Mídia anterior"
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                        <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 px-1 select-none">
+                          {taskMediaList.indexOf(activeMedia) + 1} de {taskMediaList.length}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={taskMediaList.indexOf(activeMedia) >= taskMediaList.length - 1}
+                          onClick={() => {
+                            const curIdx = taskMediaList.indexOf(activeMedia);
+                            if (curIdx < taskMediaList.length - 1) {
+                              setSelectedMediaId(taskMediaList[curIdx + 1].id);
+                            }
+                          }}
+                          className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-gray-600 dark:text-gray-300"
+                          title="Próxima mídia"
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {activeIsVideo ? (
+                    <TaskVideoPreviewCard
+                      key={`mob-${activeMedia.url || activeMedia.id}`}
+                      media={activeMedia}
+                      taskName={selectedTask?.name}
+                      onExpand={(isVert) => {
+                        const orig = taskMediaList.findIndex(m => m.id === activeMedia.id);
+                        setMediaViewerState({ list: taskMediaList, index: Math.max(0, orig), isVertical: isVert });
+                      }}
+                    />
+                  ) : (
+                    <TaskImagePreviewCard
+                      key={`mob-${activeMedia.url || activeMedia.id}`}
+                      media={activeMedia}
+                      onExpand={() => {
+                        const orig = taskMediaList.findIndex(m => m.id === activeMedia.id);
+                        setMediaViewerState({ list: taskMediaList, index: Math.max(0, orig) });
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* TIME TRACKER (Mobile: após Descrição | Desktop: após Prazo/Valor) */}
+              <div className="order-5 lg:order-3">
+                <TaskTimeTracker taskId={selectedTask.id} currentUser={currentUser} />
+              </div>
+
+              {/* Description (Mobile: após Mídia inserida | Desktop: após Timer) */}
               {selectedTask.description && (
-                <div>
+                <div className="order-4 lg:order-4">
                   <h4 className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider mb-2">Descrição / Briefing / Roteiro</h4>
                   <div
                     className="p-4 bg-gray-50 dark:bg-gray-800/80 rounded-xl text-xs text-gray-800 dark:text-gray-100 leading-relaxed border border-gray-100 dark:border-gray-700/60 break-words"
@@ -4016,14 +3948,16 @@ export default function TasksPage() {
               )}
 
               {/* ======================================================== */}
-              {/* CHECKLIST SECTION                                        */}
+              {/* CHECKLIST & MÍDIA (Desktop: lado a lado | Mobile: Mídia -> Checklist) */}
               {/* ======================================================== */}
+              <div className="order-6 md:order-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              {/* CHECKLIST SECTION */}
               {(() => {
                 const chk = getTaskChecklistStats(selectedTask);
                 const progressPct = chk.total > 0 ? Math.round((chk.completed / chk.total) * 100) : 0;
 
                 return (
-                  <div className="p-4 bg-gray-50/80 dark:bg-gray-800/60 rounded-xl border border-gray-200/80 dark:border-gray-700/70 space-y-3">
+                  <div className="order-2 md:order-1 p-4 bg-gray-50/80 dark:bg-gray-800/60 rounded-xl border border-gray-200/80 dark:border-gray-700/70 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <CheckSquare size={15} className="text-blue-600 dark:text-blue-400 shrink-0" />
@@ -4171,14 +4105,14 @@ export default function TasksPage() {
               {/* ======================================================== */}
               {/* MEDIA SECTION                                            */}
               {/* ======================================================== */}
-              <div>
+              <div className="order-1 md:order-2 p-4 bg-gray-50/80 dark:bg-gray-800/60 rounded-xl border border-gray-200/80 dark:border-gray-700/70">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                       Mídia
                     </h4>
                     <span className="text-xs bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 font-bold px-2 py-0.5 rounded-full">
-                      {selectedTask.media?.length || 0}
+                      {taskMediaList.length}
                     </span>
                     {savingMediaOrder && (
                       <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 animate-pulse">
@@ -4275,20 +4209,15 @@ export default function TasksPage() {
                                 <GripVertical size={16} />
                               </span>
                             )}
-                            <div className={cn(
-                              "p-2.5 rounded-lg flex-shrink-0 border transition-colors",
-                              isSelected
-                                ? "border-blue-500/40 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400"
-                                : "border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-750 text-gray-500 dark:text-gray-400 group-hover:border-blue-300"
-                            )}>
-                              {isVideoMedia(med) ? (
-                                <Film size={18} className="text-blue-500" />
-                              ) : isImageMedia(med) ? (
-                                <ImageIcon size={18} className="text-emerald-500" />
-                              ) : (
-                                <FileText size={18} className="text-amber-500" />
+                            <MediaThumbnail
+                              url={med.url}
+                              mediaType={med.media_type}
+                              title={med.title || med.description || 'Mídia da Tarefa'}
+                              variant="compact"
+                              className={cn(
+                                isSelected && 'ring-2 ring-blue-500 border-blue-500'
                               )}
-                            </div>
+                            />
                             <div className="min-w-0">
                               <p className={cn(
                                 "text-xs truncate transition-colors",
@@ -4330,11 +4259,12 @@ export default function TasksPage() {
                   )}
                 </div>
               </div>
+              </div>
 
               {/* ======================================================== */}
               {/* COMMENTS & TIMELINE (Requisito 22)                       */}
               {/* ======================================================== */}
-              <div>
+              <div className="order-7 lg:order-6">
                 <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-3">
                   Comentários e Histórico de Alterações
                 </h4>
@@ -4382,75 +4312,6 @@ export default function TasksPage() {
                   </button>
                 </form>
               </div>
-
-              {/* Pré-visualização no Mobile (No fluxo normal de rolagem abaixo da tarefa, sem sobrepor) */}
-              {hasLateralPreviews && activeMedia && (
-                <div ref={previewSectionRef} className="block lg:hidden pt-6 border-t border-gray-200 dark:border-gray-800 space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-gray-200 dark:border-gray-700">
-                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
-                      Pré-visualização
-                    </span>
-
-                    {taskMediaList.length > 1 && (
-                      <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded-lg border border-gray-200 dark:border-gray-700">
-                        <button
-                          type="button"
-                          disabled={taskMediaList.indexOf(activeMedia) <= 0}
-                          onClick={() => {
-                            const curIdx = taskMediaList.indexOf(activeMedia);
-                            if (curIdx > 0) {
-                              setSelectedMediaId(taskMediaList[curIdx - 1].id);
-                            }
-                          }}
-                          className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-gray-600 dark:text-gray-300"
-                          title="Mídia anterior"
-                        >
-                          <ChevronLeft size={14} />
-                        </button>
-                        <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 px-1 select-none">
-                          {taskMediaList.indexOf(activeMedia) + 1} de {taskMediaList.length}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={taskMediaList.indexOf(activeMedia) >= taskMediaList.length - 1}
-                          onClick={() => {
-                            const curIdx = taskMediaList.indexOf(activeMedia);
-                            if (curIdx < taskMediaList.length - 1) {
-                              setSelectedMediaId(taskMediaList[curIdx + 1].id);
-                            }
-                          }}
-                          className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-gray-600 dark:text-gray-300"
-                          title="Próxima mídia"
-                        >
-                          <ChevronRight size={14} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Active Media Preview Card Mobile */}
-                  {activeIsVideo ? (
-                    <TaskVideoPreviewCard
-                      key={`mob-${activeMedia.url || activeMedia.id}`}
-                      media={activeMedia}
-                      taskName={selectedTask?.name}
-                      onExpand={(isVert) => {
-                        const orig = taskMediaList.findIndex(m => m.id === activeMedia.id);
-                        setMediaViewerState({ list: taskMediaList, index: Math.max(0, orig), isVertical: isVert });
-                      }}
-                    />
-                  ) : (
-                    <TaskImagePreviewCard
-                      key={`mob-${activeMedia.url || activeMedia.id}`}
-                      media={activeMedia}
-                      onExpand={() => {
-                        const orig = taskMediaList.findIndex(m => m.id === activeMedia.id);
-                        setMediaViewerState({ list: taskMediaList, index: Math.max(0, orig) });
-                      }}
-                    />
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Lateral Previews Column (Apenas em telas Desktop / Grandes) */}
@@ -4882,7 +4743,7 @@ export default function TasksPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">Data Fim / Entrega</label>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Data Final</label>
                       <input
                         type="date"
                         min={newTask.start_date || undefined}
@@ -5465,7 +5326,7 @@ export default function TasksPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">Data Fim / Entrega</label>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Data Final</label>
                       <input
                         type="date"
                         min={editTaskForm.start_date || undefined}
@@ -5535,12 +5396,150 @@ export default function TasksPage() {
                       )}
                     </div>
                   </div>
+                </div>
+
+                {/* Coluna Direita: Descrição / Roteiro */}
+                <div className="lg:col-span-7 flex flex-col space-y-4">
+                  <div className="flex-1 flex flex-col">
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Descrição / Roteiro</label>
+                    <div className="flex-1">
+                      <RichTextEditor
+                        value={editTaskForm.description || ''}
+                        onChange={(val) => setEditTaskForm({ ...editTaskForm, description: val })}
+                        placeholder="Instruções de edição, formato, requisitos, roteiro..."
+                        minHeight="280px"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Linha Inferior: Checklist e Mídias lado a lado no Desktop */}
+                <div className="lg:col-span-12 grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                  {/* Checklist da Tarefa na Edição */}
+                  <div className="p-3.5 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+                        <CheckSquare size={14} className="text-blue-600" />
+                        <span>Checklist da Tarefa</span>
+                      </label>
+                      {editTaskForm.checklist.length > 0 && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
+                          {editTaskForm.checklist.filter((i) => i.completed).length}/{editTaskForm.checklist.length}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Adicionar item ao checklist..."
+                        value={editChecklistItemText}
+                        onChange={(e) => setEditChecklistItemText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (!editChecklistItemText.trim()) return;
+                            setEditTaskForm((prev) => ({
+                              ...prev,
+                              checklist: [
+                                ...prev.checklist,
+                                {
+                                  id: 'chk_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36),
+                                  text: editChecklistItemText.trim(),
+                                  completed: false,
+                                },
+                              ],
+                            }));
+                            setEditChecklistItemText('');
+                          }
+                        }}
+                        className="flex-1 px-3 py-2 text-xs border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={!editChecklistItemText.trim()}
+                        onClick={() => {
+                          if (!editChecklistItemText.trim()) return;
+                          setEditTaskForm((prev) => ({
+                            ...prev,
+                            checklist: [
+                              ...prev.checklist,
+                              {
+                                id: 'chk_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36),
+                                text: editChecklistItemText.trim(),
+                                completed: false,
+                              },
+                            ],
+                          }));
+                          setEditChecklistItemText('');
+                        }}
+                        className="px-3 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 transition-colors"
+                      >
+                        <Plus size={14} />
+                        <span>Adicionar</span>
+                      </button>
+                    </div>
+
+                    {editTaskForm.checklist.length > 0 && (
+                      <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1 pt-1">
+                        {editTaskForm.checklist.map((item) => (
+                          <div
+                            key={item.id}
+                            onClick={() =>
+                              setEditTaskForm((prev) => ({
+                                ...prev,
+                                checklist: prev.checklist.map((i) =>
+                                  i.id === item.id ? { ...i, completed: !i.completed } : i
+                                ),
+                              }))
+                            }
+                            className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl flex items-center justify-between gap-2 cursor-pointer select-none group"
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <div
+                                className={cn(
+                                  "w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors",
+                                  item.completed
+                                    ? "bg-emerald-600 border-emerald-600 text-white"
+                                    : "bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600"
+                                )}
+                              >
+                                {item.completed && <Check size={10} strokeWidth={3} />}
+                              </div>
+                              <span
+                                className={cn(
+                                  "text-xs truncate",
+                                  item.completed ? "line-through text-gray-400" : "text-gray-800 dark:text-gray-100 font-medium"
+                                )}
+                              >
+                                {item.text}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditTaskForm((prev) => ({
+                                  ...prev,
+                                  checklist: prev.checklist.filter((i) => i.id !== item.id),
+                                }));
+                              }}
+                              className="p-1 text-gray-400 hover:text-red-600 rounded-lg transition-colors shrink-0"
+                              title="Remover item"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Mídias da Tarefa (Ver existentes, remover ou inserir novas) */}
                   {(() => {
                     const editMediaList: TaskMediaLink[] = selectedTask.media || selectedTask.media_links || [];
                     return (
-                      <div className="p-3 bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/40 rounded-xl space-y-3">
+                      <div className="p-3.5 bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/40 rounded-xl space-y-3">
                         <div className="flex items-center justify-between">
                           <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
                             <Film size={14} className="text-blue-600" />
@@ -5556,96 +5555,64 @@ export default function TasksPage() {
                         {/* Lista de mídias já existentes na tarefa com miniatura e botão de remover */}
                         {editMediaList.length > 0 ? (
                           <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                            {editMediaList.map((med, idx) => {
-                              const detected = med.media_type && med.media_type !== 'other' ? med.media_type : detectMediaType(med.url);
-                              const isVid = detected === 'video';
-                              const isImg = detected === 'image';
-                              const gDriveId = getGoogleDriveFileId(med.url);
-                              const dropboxDirectUrl = getDropboxDirectUrl(med.url);
-                              const thumbUrl = isImg
-                                ? gDriveId
-                                  ? `https://lh3.googleusercontent.com/d/${gDriveId}`
-                                  : dropboxDirectUrl || med.url
-                                : null;
-
-                              return (
+                            {editMediaList.map((med, idx) => (
+                              <div
+                                key={med.id || idx}
+                                className="p-2.5 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2.5 shadow-2xs"
+                              >
                                 <div
-                                  key={med.id || idx}
-                                  className="p-2.5 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2.5 shadow-2xs"
+                                  onClick={() => setMediaViewerState({ list: editMediaList, index: idx })}
+                                  className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer group"
+                                  title="Clique para visualizar a mídia"
                                 >
-                                  <div
-                                    onClick={() => setMediaViewerState({ list: editMediaList, index: idx })}
-                                    className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer group"
-                                    title="Clique para visualizar a mídia"
-                                  >
-                                    {thumbUrl ? (
-                                      <div className="w-11 h-11 rounded-lg overflow-hidden bg-gray-900 border border-gray-200 dark:border-gray-700 shrink-0 flex items-center justify-center">
-                                        <img
-                                          src={thumbUrl}
-                                          alt={med.title || 'Mídia'}
-                                          referrerPolicy="no-referrer"
-                                          crossOrigin="anonymous"
-                                          className="w-full h-full object-cover"
-                                          onError={(e) => {
-                                            if (gDriveId && !e.currentTarget.src.includes('thumbnail')) {
-                                              e.currentTarget.src = `https://drive.google.com/thumbnail?id=${gDriveId}&sz=w400`;
-                                            }
-                                          }}
-                                        />
-                                      </div>
-                                    ) : (
-                                      <div className="w-11 h-11 rounded-lg bg-gray-100 dark:bg-gray-750 border border-gray-200 dark:border-gray-700 shrink-0 flex items-center justify-center">
-                                        {isVid ? (
-                                          <Film size={18} className="text-blue-600" />
-                                        ) : isImg ? (
-                                          <ImageIcon size={18} className="text-emerald-600" />
-                                        ) : (
-                                          <FileText size={18} className="text-amber-600" />
-                                        )}
-                                      </div>
-                                    )}
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-xs font-bold text-gray-800 dark:text-gray-100 truncate group-hover:text-blue-600 transition-colors">
-                                        {med.title || med.description || `Mídia ${idx + 1}`}
-                                      </p>
-                                      <p className="text-[11px] text-gray-400 truncate">
-                                        {med.url}
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => setMediaViewerState({ list: editMediaList, index: idx })}
-                                      className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-gray-700 rounded-lg transition-colors"
-                                      title="Ver mídia"
-                                    >
-                                      <Maximize2 size={14} />
-                                    </button>
-                                    <a
-                                      href={med.url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-gray-700 rounded-lg transition-colors"
-                                      title="Abrir link em nova aba"
-                                    >
-                                      <ExternalLink size={14} />
-                                    </a>
-                                    <button
-                                      type="button"
-                                      disabled={removingMediaId === med.id}
-                                      onClick={() => handleDeleteMedia(med.id)}
-                                      className="px-2 py-1 text-[11px] font-semibold text-red-600 hover:text-white hover:bg-red-600 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-lg transition-colors flex items-center gap-1 disabled:opacity-50"
-                                      title="Remover esta mídia"
-                                    >
-                                      <Trash2 size={13} />
-                                      <span>Remover</span>
-                                    </button>
+                                  <MediaThumbnail
+                                    url={med.url}
+                                    mediaType={med.media_type}
+                                    title={med.title || med.description || `Mídia ${idx + 1}`}
+                                    variant="compact"
+                                    className="w-12 h-12"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-xs font-bold text-gray-800 dark:text-gray-100 truncate group-hover:text-blue-600 transition-colors">
+                                      {med.title || med.description || `Mídia ${idx + 1}`}
+                                    </p>
+                                    <p className="text-[11px] text-gray-400 truncate">
+                                      {med.url}
+                                    </p>
                                   </div>
                                 </div>
-                              );
-                            })}
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setMediaViewerState({ list: editMediaList, index: idx })}
+                                    className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-gray-700 rounded-lg transition-colors"
+                                    title="Ver mídia"
+                                  >
+                                    <Maximize2 size={14} />
+                                  </button>
+                                  <a
+                                    href={med.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-gray-700 rounded-lg transition-colors"
+                                    title="Abrir link em nova aba"
+                                  >
+                                    <ExternalLink size={14} />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    disabled={removingMediaId === med.id}
+                                    onClick={() => handleDeleteMedia(med.id)}
+                                    className="px-2 py-1 text-[11px] font-semibold text-red-600 hover:text-white hover:bg-red-600 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-lg transition-colors flex items-center gap-1 disabled:opacity-50"
+                                    title="Remover esta mídia"
+                                  >
+                                    <Trash2 size={13} />
+                                    <span>Remover</span>
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         ) : (
                           <div className="p-2.5 text-center text-[11px] text-gray-500 bg-white/80 dark:bg-gray-800/60 rounded-lg border border-dashed border-gray-300 dark:border-gray-700">
@@ -5717,141 +5684,6 @@ export default function TasksPage() {
                       </div>
                     );
                   })()}
-                </div>
-
-                {/* Coluna Direita: Descrição / Roteiro + Checklist */}
-                <div className="lg:col-span-7 flex flex-col space-y-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Descrição / Roteiro</label>
-                    <div>
-                      <RichTextEditor
-                        value={editTaskForm.description || ''}
-                        onChange={(val) => setEditTaskForm({ ...editTaskForm, description: val })}
-                        placeholder="Instruções de edição, formato, requisitos, roteiro..."
-                        minHeight="210px"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Checklist da Tarefa na Edição */}
-                  <div className="p-3.5 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 rounded-xl space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
-                        <CheckSquare size={14} className="text-blue-600" />
-                        <span>Checklist da Tarefa</span>
-                      </label>
-                      {editTaskForm.checklist.length > 0 && (
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-                          {editTaskForm.checklist.filter((i) => i.completed).length}/{editTaskForm.checklist.length}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="Adicionar item ao checklist..."
-                        value={editChecklistItemText}
-                        onChange={(e) => setEditChecklistItemText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            if (!editChecklistItemText.trim()) return;
-                            setEditTaskForm((prev) => ({
-                              ...prev,
-                              checklist: [
-                                ...prev.checklist,
-                                {
-                                  id: 'chk_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36),
-                                  text: editChecklistItemText.trim(),
-                                  completed: false,
-                                },
-                              ],
-                            }));
-                            setEditChecklistItemText('');
-                          }
-                        }}
-                        className="flex-1 px-3 py-2 text-xs border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={!editChecklistItemText.trim()}
-                        onClick={() => {
-                          if (!editChecklistItemText.trim()) return;
-                          setEditTaskForm((prev) => ({
-                            ...prev,
-                            checklist: [
-                              ...prev.checklist,
-                              {
-                                id: 'chk_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36),
-                                text: editChecklistItemText.trim(),
-                                completed: false,
-                              },
-                            ],
-                          }));
-                          setEditChecklistItemText('');
-                        }}
-                        className="px-3 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 transition-colors"
-                      >
-                        <Plus size={14} />
-                        <span>Adicionar</span>
-                      </button>
-                    </div>
-
-                    {editTaskForm.checklist.length > 0 && (
-                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1 pt-1">
-                        {editTaskForm.checklist.map((item) => (
-                          <div
-                            key={item.id}
-                            onClick={() =>
-                              setEditTaskForm((prev) => ({
-                                ...prev,
-                                checklist: prev.checklist.map((i) =>
-                                  i.id === item.id ? { ...i, completed: !i.completed } : i
-                                ),
-                              }))
-                            }
-                            className="px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl flex items-center justify-between gap-2 cursor-pointer select-none group"
-                          >
-                            <div className="flex items-center gap-2 min-w-0 flex-1">
-                              <div
-                                className={cn(
-                                  "w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors",
-                                  item.completed
-                                    ? "bg-emerald-600 border-emerald-600 text-white"
-                                    : "bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600"
-                                )}
-                              >
-                                {item.completed && <Check size={10} strokeWidth={3} />}
-                              </div>
-                              <span
-                                className={cn(
-                                  "text-xs truncate",
-                                  item.completed ? "line-through text-gray-400" : "text-gray-800 dark:text-gray-100 font-medium"
-                                )}
-                              >
-                                {item.text}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditTaskForm((prev) => ({
-                                  ...prev,
-                                  checklist: prev.checklist.filter((i) => i.id !== item.id),
-                                }));
-                              }}
-                              className="p-1 text-gray-400 hover:text-red-600 rounded-lg transition-colors shrink-0"
-                              title="Remover item"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
                 </div>
               </div>
 

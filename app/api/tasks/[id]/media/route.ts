@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, ensureSchemaOnce } from '@/lib/db';
 import { getApiUser } from '@/lib/auth';
 import { detectMediaType, extractMediaFileName } from '@/lib/media';
 import { generateId } from '@/lib/utils';
@@ -15,7 +15,12 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
 
     const db = getDb();
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0').run(); } catch (_) {}
+    await ensureSchemaOnce('task_media_links_v1', db, [
+      'ALTER TABLE task_media_links ADD COLUMN title TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN created_by TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0',
+    ]);
     const { id: taskId } = await params;
     const cleanTaskId = (taskId || '').toString().replace(/^task-/, '');
 
@@ -68,10 +73,12 @@ export async function POST(request: Request, { params }: RouteParams) {
         : extractMediaFileName(trimmedUrl, detectedType);
 
     // Auto-garantir que colunas existam (compatibilidade Cloudflare D1 e SQLite local)
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN title TEXT').run(); } catch (_) {}
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN created_by TEXT').run(); } catch (_) {}
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT').run(); } catch (_) {}
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0').run(); } catch (_) {}
+    await ensureSchemaOnce('task_media_links_v1', db, [
+      'ALTER TABLE task_media_links ADD COLUMN title TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN created_by TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0',
+    ]);
 
     const maxOrderRow = await db
       .prepare('SELECT COALESCE(MAX(sort_order), -1) as max_order FROM task_media_links WHERE task_id = ? OR task_id = ? OR task_id = ?')
@@ -152,7 +159,12 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     }
 
     const db = getDb();
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0').run(); } catch (_) {}
+    await ensureSchemaOnce('task_media_links_v1', db, [
+      'ALTER TABLE task_media_links ADD COLUMN title TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN created_by TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0',
+    ]);
 
     const { id: rawTaskId } = await params;
     const cleanTaskId = (rawTaskId || '').toString().replace(/^task-/, '');

@@ -420,3 +420,21 @@ export function getDb(): D1DatabaseInterface {
   // 3. Fallback para compilação e testes locais
   return getLocalDatabase();
 }
+
+const ensuredSchemas = new Map<string, Promise<void>>();
+
+/**
+ * Executa declarações idempotentes de migração (ex: ALTER TABLE ADD COLUMN) apenas
+ * uma vez por instância de worker/processo, evitando roundtrips repetidos a cada request.
+ */
+export function ensureSchemaOnce(key: string, db: D1DatabaseInterface, statements: string[]): Promise<void> {
+  const existing = ensuredSchemas.get(key);
+  if (existing) return existing;
+
+  const task = Promise.allSettled(
+    statements.map((sql) => db.prepare(sql).run().catch(() => null))
+  ).then(() => undefined);
+
+  ensuredSchemas.set(key, task);
+  return task;
+}

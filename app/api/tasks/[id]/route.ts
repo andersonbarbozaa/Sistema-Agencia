@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, ensureSchemaOnce } from '@/lib/db';
 import { getApiUser, isAdmin } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { createNotification, notifyAdmins } from '@/lib/notifications';
@@ -41,17 +41,19 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
 
     const db = getDb();
-    try { await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE clients ADD COLUMN trade_name TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE clients ADD COLUMN corporate_name TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE tasks ADD COLUMN start_date TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE tasks ADD COLUMN visibility TEXT DEFAULT "group"').run(); } catch {}
-    try { await db.prepare('ALTER TABLE tasks ADD COLUMN calendar_id TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE tasks ADD COLUMN checklist TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN title TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN created_by TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0').run(); } catch {}
+    await ensureSchemaOnce('tasks_detail_v1', db, [
+      'ALTER TABLE clients ADD COLUMN company_name TEXT',
+      'ALTER TABLE clients ADD COLUMN trade_name TEXT',
+      'ALTER TABLE clients ADD COLUMN corporate_name TEXT',
+      'ALTER TABLE tasks ADD COLUMN start_date TEXT',
+      'ALTER TABLE tasks ADD COLUMN visibility TEXT DEFAULT "group"',
+      'ALTER TABLE tasks ADD COLUMN calendar_id TEXT',
+      'ALTER TABLE tasks ADD COLUMN checklist TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN title TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN created_by TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN uploaded_by TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0',
+    ]);
 
     const { id } = await params;
     const cleanId = id.toString().replace(/^task-/, '');
@@ -209,10 +211,11 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     }
 
     const db = getDb();
-    try {
-      await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run();
-    } catch {}
-    const { id } = await params;
+    await ensureSchemaOnce('tasks_patch_v1', db, [
+      'ALTER TABLE clients ADD COLUMN company_name TEXT',
+    ]);
+    const { id: rawId } = await params;
+    const id = rawId.toString().replace(/^task-/, '');
 
     const existing = await db
       .prepare('SELECT * FROM tasks WHERE id = ?')
@@ -485,10 +488,11 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     }
 
     const db = getDb();
-    try {
-      await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run();
-    } catch {}
-    const { id } = await params;
+    await ensureSchemaOnce('tasks_patch_v1', db, [
+      'ALTER TABLE clients ADD COLUMN company_name TEXT',
+    ]);
+    const { id: rawId } = await params;
+    const id = rawId.toString().replace(/^task-/, '');
 
     const task = await db
       .prepare('SELECT * FROM tasks WHERE id = ?')

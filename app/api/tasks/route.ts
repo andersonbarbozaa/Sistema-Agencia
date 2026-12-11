@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@/lib/db';
+import { getDb, ensureSchemaOnce } from '@/lib/db';
 import { getApiUser, isAdmin } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { createNotification, notifyAdmins } from '@/lib/notifications';
@@ -49,14 +49,16 @@ export async function GET(request: Request) {
     const limit = limitParam > 0 ? limitParam : 1000;
 
     const db = getDb();
-    try { await db.prepare('ALTER TABLE clients ADD COLUMN company_name TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE clients ADD COLUMN trade_name TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE clients ADD COLUMN corporate_name TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE tasks ADD COLUMN start_date TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE tasks ADD COLUMN visibility TEXT DEFAULT "group"').run(); } catch {}
-    try { await db.prepare('ALTER TABLE tasks ADD COLUMN calendar_id TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE tasks ADD COLUMN checklist TEXT').run(); } catch {}
-    try { await db.prepare('ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0').run(); } catch {}
+    await ensureSchemaOnce('tasks_list_v1', db, [
+      'ALTER TABLE clients ADD COLUMN company_name TEXT',
+      'ALTER TABLE clients ADD COLUMN trade_name TEXT',
+      'ALTER TABLE clients ADD COLUMN corporate_name TEXT',
+      'ALTER TABLE tasks ADD COLUMN start_date TEXT',
+      'ALTER TABLE tasks ADD COLUMN visibility TEXT DEFAULT "group"',
+      'ALTER TABLE tasks ADD COLUMN calendar_id TEXT',
+      'ALTER TABLE tasks ADD COLUMN checklist TEXT',
+      'ALTER TABLE task_media_links ADD COLUMN sort_order INTEGER DEFAULT 0',
+    ]);
 
     const baseSelect = `
       SELECT t.*, COALESCE(NULLIF(c.company_name, ''), NULLIF(c.trade_name, ''), NULLIF(c.corporate_name, ''), c.name) as client_name,
