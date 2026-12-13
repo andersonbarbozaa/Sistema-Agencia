@@ -22,10 +22,12 @@ export default function MediaThumbnail({
 }: MediaThumbnailProps) {
   const [imgAttempt, setImgAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
 
   useEffect(() => {
     setImgAttempt(0);
     setFailed(false);
+    setVideoFailed(false);
   }, [url, mediaType]);
 
   const isCompact = variant === 'compact';
@@ -48,7 +50,7 @@ export default function MediaThumbnail({
   const detected = mediaType && mediaType !== 'other' ? mediaType : detectMediaType(url);
   const gDriveId = getGoogleDriveFileId(url);
   const dropboxDirectUrl = getDropboxDirectUrl(url);
-  const embedInfo = detected === 'video' ? getEmbedInfo(url, 'video') : null;
+  const embedInfo = getEmbedInfo(url, detected as any);
 
   if (detected === 'document') {
     return (
@@ -98,6 +100,58 @@ export default function MediaThumbnail({
   const currentSrc = candidateUrls[imgAttempt];
 
   if (!currentSrc || failed) {
+    if (detected === 'video' && embedInfo?.canEmbed && !embedInfo.isIframe && embedInfo.embedUrl && !videoFailed) {
+      const videoSrc = embedInfo.embedUrl.includes('#') ? embedInfo.embedUrl : `${embedInfo.embedUrl}#t=0.1`;
+      return (
+        <div
+          className={cn(
+            'relative rounded-lg overflow-hidden bg-gray-900 border border-gray-200/80 dark:border-gray-700',
+            isCompact ? 'w-11 h-11 shrink-0' : 'w-full h-20 sm:h-24',
+            className
+          )}
+        >
+          <video
+            src={videoSrc}
+            muted
+            playsInline
+            preload="metadata"
+            onError={() => setVideoFailed(true)}
+            className="w-full h-full object-cover select-none"
+          />
+          {!isCompact && (
+            <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[8px] font-bold flex items-center gap-0.5 pointer-events-none">
+              <Film size={9} /> Vídeo
+            </span>
+          )}
+        </div>
+      );
+    }
+
+    if (!isCompact && embedInfo?.canEmbed && embedInfo.isIframe && embedInfo.embedUrl) {
+      return (
+        <div
+          className={cn(
+            'relative rounded-lg overflow-hidden bg-black border border-gray-200/80 dark:border-gray-700',
+            'w-full h-20 sm:h-24',
+            className
+          )}
+        >
+          <iframe
+            src={embedInfo.embedUrl}
+            title={title}
+            className="w-full h-full border-0 pointer-events-none bg-black"
+            allow="autoplay; encrypted-media"
+            loading="lazy"
+          />
+          {detected === 'video' && (
+            <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[8px] font-bold flex items-center gap-0.5 pointer-events-none">
+              <Film size={9} /> Vídeo
+            </span>
+          )}
+        </div>
+      );
+    }
+
     return (
       <div
         className={cn(

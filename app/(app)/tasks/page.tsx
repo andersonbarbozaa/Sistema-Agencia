@@ -388,7 +388,8 @@ export default function TasksPage() {
   const initialTaskId = searchParams.get('id');
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {}, type: 'danger' as 'danger' | 'warning' });
-  const [viewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'calendar' | 'grid'>('agencia_tasks_view_mode', 'list');
+  const [rawViewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'grid'>('agencia_tasks_view_mode', 'list');
+  const viewMode: 'list' | 'kanban' | 'grid' = (rawViewMode as string) === 'calendar' ? 'grid' : rawViewMode;
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState<any[]>([]);
@@ -2181,27 +2182,15 @@ export default function TasksPage() {
               Kanban
             </button>
             <button
-              onClick={() => setViewMode('calendar')}
+              onClick={() => setViewMode('grid')}
               className={cn(
                 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
-                viewMode === 'calendar' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+                viewMode === 'grid' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
               )}
             >
-              <CalendarIcon size={14} />
-              Calendário
+              <LayoutGrid size={14} />
+              Grade
             </button>
-            {currentUser?.role !== 'CLIENTE' && (
-              <button
-                onClick={() => setViewMode('grid')}
-                className={cn(
-                  'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
-                  viewMode === 'grid' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
-                )}
-              >
-                <LayoutGrid size={14} />
-                Grade
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -3051,9 +3040,9 @@ export default function TasksPage() {
         </div>
       )}
 
-      {/* VIEW 3 & 4: CALENDAR VIEW & GRID (GRADE) VIEW */}
-      {(viewMode === 'calendar' || (viewMode === 'grid' && currentUser?.role !== 'CLIENTE')) && (() => {
-        const isGridMode = viewMode === 'grid' && currentUser?.role !== 'CLIENTE';
+      {/* VIEW 3: GRID (GRADE) VIEW */}
+      {viewMode === 'grid' && (() => {
+        const isGridMode = true;
         return (
         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-3 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 sm:mb-6 pb-4 border-b border-gray-100 dark:border-gray-700">

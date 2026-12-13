@@ -43,6 +43,7 @@ import { detectMediaType, getGoogleDriveFileId, getDropboxDirectUrl, getEmbedInf
 import { TaskMediaLink } from '@/types';
 import ModalPortal from '@/components/ModalPortal';
 import MediaViewer from '@/components/MediaViewer';
+import MediaThumbnail from '@/components/MediaThumbnail';
 
 interface ClientPortalViewProps {
   initialTasks?: any[];
@@ -648,7 +649,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
   };
 
   const [tasks, setTasks] = useState<any[]>(initialTasks);
-  const [viewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'feed'>('agencia_client_view_mode', 'list');
+  const [viewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'grid' | 'feed'>('agencia_client_view_mode', 'list');
   const [statusFilter, setStatusFilter] = useState<string>('todos');
   const [periodFilter, setPeriodFilter] = useState<'todos' | 'semana' | 'mes'>('todos');
   const [selectedWeekAnchor, setSelectedWeekAnchor] = useState<string>(getTodayLocalISO);
@@ -1710,6 +1711,21 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
 
               <button
                 type="button"
+                onClick={() => setViewMode('grid')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all',
+                  viewMode === 'grid'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-gray-500 hover:text-gray-800'
+                )}
+                title="Visualização em Grade"
+              >
+                <LayoutGrid size={15} />
+                <span>Grade</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setViewMode('feed')}
                 className={cn(
                   'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all',
@@ -2293,11 +2309,135 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
             );
           })}
         </div>
+      ) : viewMode === 'grid' ? (
+        /* ======================================================== */
+        /* VISUALIZAÇÃO EM GRADE MENSAL (Com miniaturas de mídia)   */
+        /* ======================================================== */
+        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm p-3 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 sm:mb-6 pb-4 border-b border-gray-100 dark:border-gray-700">
+            <div>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 capitalize">
+                {calendarDate.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
+              </h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                Grade mensal com miniaturas de mídia, categoria e status
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCalendarDate(new Date(calendarYear, calendarMonth - 1, 1))}
+                className="p-2 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-750 text-gray-600 dark:text-gray-300 transition-colors"
+                title="Mês Anterior"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarDate(new Date())}
+                className="px-3 py-1.5 text-xs font-semibold border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-750 text-gray-700 dark:text-gray-300 transition-colors"
+              >
+                Hoje
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarDate(new Date(calendarYear, calendarMonth + 1, 1))}
+                className="p-2 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-750 text-gray-600 dark:text-gray-300 transition-colors"
+                title="Próximo Mês"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="w-full rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700">
+            <div className="grid grid-cols-7 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
+              {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((day) => (
+                <div key={day} className="py-1.5 sm:py-2.5 text-center text-[10px] sm:text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
+                  <span className="hidden sm:inline">{day}</span>
+                  <span className="inline sm:hidden">{day.charAt(0)}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 divide-x divide-y divide-gray-100 dark:divide-gray-700">
+              {calendarDaysList.map((cell, idx) => {
+                const dayTasks = filteredTasks.filter((t) => {
+                  const dateKey = (t.delivery_date || t.start_date || '').split('T')[0];
+                  return dateKey === cell.dateStr;
+                });
+                const isToday = cell.dateStr === todayStr;
+
+                return (
+                  <div
+                    key={idx}
+                    className={cn(
+                      'min-h-[110px] sm:min-h-[140px] p-1 sm:p-1.5 flex flex-col gap-1.5',
+                      !cell.isCurrentMonth && 'bg-gray-50/60 dark:bg-gray-900/30 opacity-45'
+                    )}
+                  >
+                    <div className="flex items-center justify-between px-0.5">
+                      <span
+                        className={cn(
+                          'w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold',
+                          isToday
+                            ? 'bg-blue-600 text-white'
+                            : 'text-gray-700 dark:text-gray-300'
+                        )}
+                      >
+                        {cell.day}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {dayTasks.map((task) => {
+                        const badge = getStatusBadge(task.status);
+                        return (
+                          <div
+                            key={task.id}
+                            onClick={() => openTask(task.id)}
+                            className="p-1.5 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-xs hover:shadow-md hover:border-blue-300 dark:hover:border-blue-600 transition-all cursor-pointer flex flex-col gap-1.5 min-w-0"
+                          >
+                            <div className="flex flex-col gap-1 min-w-0">
+                              <p className="font-bold text-[10px] sm:text-[11px] text-gray-900 dark:text-gray-100 leading-tight line-clamp-2">
+                                {task.name}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                {task.category_name && (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] sm:text-[9px] font-semibold text-white truncate max-w-full leading-none"
+                                    style={{ backgroundColor: task.category_color || '#3b82f6' }}
+                                  >
+                                    {task.category_name}
+                                  </span>
+                                )}
+                                <span className={cn('inline-flex items-center px-1.5 py-0.5 rounded text-[8px] sm:text-[9px] font-bold border leading-none', badge.bg)}>
+                                  {badge.label}
+                                </span>
+                              </div>
+                            </div>
+
+                            <MediaThumbnail
+                              url={task.cover_image_url}
+                              mediaType={task.cover_media_type}
+                              title={task.name}
+                              variant="card"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       ) : (
         /* ======================================================== */
         /* VISUALIZAÇÃO EM FEED INSTAGRAM (Formato 4x5, 3 por linha) */
         /* ======================================================== */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-4 lg:gap-6">
           {filteredTasks.map((task) => {
             const badge = getStatusBadge(task.status);
             const s = (task.status || '').toLowerCase();
@@ -2310,7 +2450,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                 key={task.id}
                 onClick={() => openTask(task.id)}
                 className={cn(
-                  'relative w-full aspect-[4/5] rounded-3xl overflow-hidden shadow-lg border bg-[#0b1329] group cursor-pointer hover:shadow-2xl hover:scale-[1.01] transition-all duration-300 flex flex-col justify-between',
+                  'relative w-full aspect-[4/5] rounded-xl sm:rounded-3xl overflow-hidden shadow-md sm:shadow-lg border bg-[#0b1329] group cursor-pointer hover:shadow-2xl hover:scale-[1.01] transition-all duration-300 flex flex-col justify-between',
                   isAwaitingApproval ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-gray-200 dark:border-slate-800'
                 )}
               >
@@ -2322,13 +2462,13 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                   showVideoIndicator={true}
                   fallback={
                     <div
-                      className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-6 text-center"
+                      className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-2 sm:p-6 text-center"
                       style={{
                         background: `linear-gradient(135deg, ${task.category_color || '#1e3a8a'} 0%, #0b1329 100%)`,
                       }}
                     >
-                      <ImageIcon size={48} className="text-white/40 mb-3" />
-                      <span className="text-xs font-bold text-white/70 uppercase tracking-widest">
+                      <ImageIcon size={28} className="sm:w-12 sm:h-12 text-white/40 mb-1.5 sm:mb-3" />
+                      <span className="text-[9px] sm:text-xs font-bold text-white/70 uppercase tracking-wider sm:tracking-widest line-clamp-2">
                         {task.category_name || 'Arte do Post'}
                       </span>
                     </div>
@@ -2336,29 +2476,29 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                 />
 
                 {/* TOPO: Degradê Azul Marinho com Nome da Tarefa */}
-                <div className="relative z-10 p-4 pt-5 bg-gradient-to-b from-[#0b1329]/95 via-[#0b1329]/75 to-transparent space-y-1.5 pointer-events-none">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/20 text-white backdrop-blur-md">
+                <div className="relative z-10 p-1.5 pt-2 sm:p-4 sm:pt-5 bg-gradient-to-b from-[#0b1329]/95 via-[#0b1329]/75 to-transparent space-y-1 sm:space-y-1.5 pointer-events-none">
+                  <div className="flex items-center justify-between gap-1 sm:gap-2">
+                    <span className="px-1.5 sm:px-2.5 py-0.5 rounded-full text-[8px] sm:text-[10px] font-bold uppercase tracking-wider bg-white/20 text-white backdrop-blur-md truncate max-w-full">
                       {task.category_name || 'Post'}
                     </span>
                     {task.comments_count ? (
-                      <span className="flex items-center gap-1 text-[11px] font-semibold text-white/90 bg-black/40 px-2 py-0.5 rounded-full backdrop-blur-md">
+                      <span className="hidden sm:flex items-center gap-1 text-[11px] font-semibold text-white/90 bg-black/40 px-2 py-0.5 rounded-full backdrop-blur-md shrink-0">
                         <MessageSquare size={12} /> {task.comments_count}
                       </span>
                     ) : null}
                   </div>
-                  <h4 className="text-sm sm:text-base font-bold text-white line-clamp-2 leading-tight drop-shadow-md">
+                  <h4 className="text-[10px] sm:text-sm md:text-base font-bold text-white line-clamp-1 sm:line-clamp-2 leading-tight drop-shadow-md">
                     {task.name}
                   </h4>
                 </div>
 
                 {/* BASE: Degradê Azul Marinho com Status e Data Final do Post */}
-                <div className="relative z-10 p-4 pb-5 bg-gradient-to-t from-[#0b1329]/95 via-[#0b1329]/80 to-transparent space-y-2 pointer-events-none">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={cn('px-2.5 py-1 rounded-full text-[11px] font-bold border backdrop-blur-md shadow-xs', badge.bg)}>
+                <div className="relative z-10 p-1.5 pb-2 sm:p-4 sm:pb-5 bg-gradient-to-t from-[#0b1329]/95 via-[#0b1329]/80 to-transparent space-y-1 sm:space-y-2 pointer-events-none">
+                  <div className="flex items-center justify-between gap-1 sm:gap-2 flex-wrap">
+                    <span className={cn('px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[8px] sm:text-[11px] font-bold border backdrop-blur-md shadow-xs truncate max-w-full', badge.bg)}>
                       {badge.label}
                     </span>
-                    <span className={cn('flex items-center gap-1.5 text-xs font-bold drop-shadow-sm', isOverdue ? 'text-red-400' : 'text-white/90')}>
+                    <span className={cn('hidden sm:flex items-center gap-1.5 text-xs font-bold drop-shadow-sm', isOverdue ? 'text-red-400' : 'text-white/90')}>
                       <Calendar size={13} className={isOverdue ? 'text-red-400' : 'text-blue-300'} />
                       {formatDate(task.delivery_date)}
                     </span>
@@ -2371,13 +2511,13 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                         e.stopPropagation();
                         openTask(task.id);
                       }}
-                      className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md pointer-events-auto transition-colors"
+                      className="w-full py-1 sm:py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold rounded-lg sm:rounded-xl text-[9px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 shadow-md pointer-events-auto transition-colors"
                     >
-                      <FileCheck2 size={14} />
-                      <span>Revisar & Aprovar</span>
+                      <FileCheck2 size={11} className="sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span className="truncate">Aprovar</span>
                     </button>
                   ) : (
-                    <div className="text-[11px] text-blue-200/90 font-medium text-center pointer-events-none group-hover:text-white transition-colors">
+                    <div className="hidden sm:block text-[11px] text-blue-200/90 font-medium text-center pointer-events-none group-hover:text-white transition-colors">
                       Clique para visualizar e comentar
                     </div>
                   )}
