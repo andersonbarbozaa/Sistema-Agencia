@@ -46,6 +46,7 @@ import { useSessionState } from '@/lib/useSessionState';
 import { detectMediaType, extractMediaFileName, getGoogleDriveFileId, getDropboxDirectUrl, getEmbedInfo } from '@/lib/media';
 import MediaViewer from '@/components/MediaViewer';
 import MediaThumbnail from '@/components/MediaThumbnail';
+import TaskCoverMedia from '@/components/TaskCoverMedia';
 import TaskTimeTracker from '@/components/TaskTimeTracker';
 import RichTextEditor from '@/components/RichTextEditor';
 import ClientPortalView from '@/components/ClientPortalView';
@@ -388,8 +389,8 @@ export default function TasksPage() {
   const initialTaskId = searchParams.get('id');
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {}, type: 'danger' as 'danger' | 'warning' });
-  const [rawViewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'grid'>('agencia_tasks_view_mode', 'list');
-  const viewMode: 'list' | 'kanban' | 'grid' = (rawViewMode as string) === 'calendar' ? 'grid' : rawViewMode;
+  const [rawViewMode, setViewMode] = useSessionState<'list' | 'kanban' | 'grid' | 'feed'>('agencia_tasks_view_mode', 'list');
+  const viewMode: 'list' | 'kanban' | 'grid' | 'feed' = (rawViewMode as string) === 'calendar' ? 'grid' : rawViewMode;
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState<any[]>([]);
@@ -910,7 +911,7 @@ export default function TasksPage() {
   const applyTaskDetailData = (taskData: any, cleanId: string, originalId?: string) => {
     const normalizedMedia = taskData.media || taskData.media_links || [];
     const pendingStatus = pendingStatusRef.current[cleanId];
-    const firstCover = normalizedMedia.find((m: any) => m.media_type === 'image') || normalizedMedia[0] || null;
+    const firstCover = normalizedMedia[0] || null;
     setSelectedMediaId((prevId) => {
       if (prevId && normalizedMedia.some((m: any) => m.id === prevId)) return prevId;
       return normalizedMedia[0]?.id || null;
@@ -937,6 +938,7 @@ export default function TasksPage() {
               media_links_count: normalizedMedia.length,
               cover_image_url: firstCover?.url || null,
               cover_media_type: firstCover?.media_type || null,
+              cover_cache_key: Date.now(),
             }
           : t
       )
@@ -1497,12 +1499,13 @@ export default function TasksPage() {
           if (t.id === cleanId || t.id === selectedTask?.id) {
             const prevList = ((t as any).media || (t as any).media_links || []).filter((m: any) => !String(m.id).startsWith('cover_'));
             const nextList = [...prevList, created];
-            const firstCover = nextList.find((m: any) => m.media_type === 'image') || nextList[0] || null;
+            const firstCover = nextList[0] || null;
             return {
               ...t,
               media: nextList,
               media_links: nextList,
               media_links_count: nextList.length,
+              cover_cache_key: Date.now(),
               ...(firstCover ? { cover_image_url: firstCover.url, cover_media_type: firstCover.media_type } : {}),
             } as any;
           }
@@ -1572,7 +1575,7 @@ export default function TasksPage() {
     const cleanId = (selectedTask.id || '').toString().replace(/^task-/, '');
     const previousMedia = selectedTask.media || selectedTask.media_links || [];
     const updatedMedia = previousMedia.filter((m: any) => m.id !== mediaId);
-    const nextCover = updatedMedia.find((m: any) => m.media_type === 'image') || updatedMedia[0] || null;
+    const nextCover = updatedMedia[0] || null;
 
     // Atualização otimista imediata na tarefa selecionada e na lista
     setRemovingMediaId(mediaId);
@@ -1592,6 +1595,7 @@ export default function TasksPage() {
               media_links_count: updatedMedia.length,
               cover_image_url: nextCover?.url || null,
               cover_media_type: nextCover?.media_type || null,
+              cover_cache_key: Date.now(),
             } as any)
           : t
       )
@@ -1637,7 +1641,7 @@ export default function TasksPage() {
     reordered.splice(toIndex, 0, moved);
     const withSortOrder = reordered.map((m, idx) => ({ ...m, sort_order: idx }));
 
-    const firstCover = withSortOrder.find((m) => m.media_type === 'image') || withSortOrder[0] || null;
+    const firstCover = withSortOrder[0] || null;
 
     // Atualização otimista imediata na visualização da tarefa e na lista
     setSelectedTask((prev: any) =>
@@ -1646,6 +1650,7 @@ export default function TasksPage() {
             ...prev,
             media: withSortOrder,
             media_links: withSortOrder,
+            cover_cache_key: Date.now(),
             ...(firstCover ? { cover_image_url: firstCover.url, cover_media_type: firstCover.media_type } : {}),
           }
         : null
@@ -1657,6 +1662,7 @@ export default function TasksPage() {
               ...t,
               media: withSortOrder,
               media_links: withSortOrder,
+              cover_cache_key: Date.now(),
               ...(firstCover ? { cover_image_url: firstCover.url, cover_media_type: firstCover.media_type } : {}),
             } as any)
           : t
@@ -2190,6 +2196,33 @@ export default function TasksPage() {
             >
               <LayoutGrid size={14} />
               Grade
+            </button>
+            <button
+              onClick={() => setViewMode('feed')}
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                viewMode === 'feed' ? 'bg-white text-pink-600 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+              )}
+              title="Visualização em Feed Instagram (Formato 4x5)"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={viewMode === 'feed' ? 'text-pink-600' : ''}
+                aria-hidden="true"
+              >
+                <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+                <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+              </svg>
+              <span className="hidden sm:inline">Feed Instagram</span>
+              <span className="sm:hidden">Instagram</span>
             </button>
           </div>
         </div>
@@ -3493,6 +3526,7 @@ export default function TasksPage() {
                                             mediaType={(task as any).cover_media_type}
                                             title={task.name}
                                             variant="card"
+                                            cacheKey={(task as any).cover_cache_key || (task as any).updated_at}
                                           />
                                         </div>
                                       );
@@ -3579,6 +3613,83 @@ export default function TasksPage() {
         </div>
         );
       })()}
+
+      {/* VIEW 4: FEED INSTAGRAM (Formato 4x5, 3 por linha) */}
+      {viewMode === 'feed' && (
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-4 lg:gap-6">
+          {filteredTasks.map((task) => {
+            const cat = categories.find((c) => c.id === task.category_id);
+            const catName = (task as any).category_name || cat?.name;
+            const catColor = (task as any).category_color || cat?.color || '#1e3a8a';
+            const clientLabel = formatClientCompanyDisplay(task);
+            const badge = getStatusColor(task.status);
+            const isOverdue = isTaskOverdue(task);
+
+            return (
+              <div
+                key={task.id}
+                onClick={() => openTaskDetail(task.id)}
+                className="relative w-full aspect-[4/5] rounded-xl sm:rounded-3xl overflow-hidden shadow-md sm:shadow-lg border border-gray-200 dark:border-slate-800 bg-[#0b1329] group cursor-pointer hover:shadow-2xl hover:scale-[1.01] transition-all duration-300 flex flex-col justify-between"
+              >
+                <TaskCoverMedia
+                  task={task}
+                  imgClassName="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  allowIframeDriveFallback={true}
+                  showVideoIndicator={true}
+                  fallback={
+                    <div
+                      className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-2 sm:p-6 text-center"
+                      style={{
+                        background: `linear-gradient(135deg, ${catColor} 0%, #0b1329 100%)`,
+                      }}
+                    >
+                      <ImageIcon size={28} className="sm:w-12 sm:h-12 text-white/40 mb-1.5 sm:mb-3" />
+                      <span className="text-[9px] sm:text-xs font-bold text-white/70 uppercase tracking-wider sm:tracking-widest line-clamp-2">
+                        {catName || 'Arte do Post'}
+                      </span>
+                    </div>
+                  }
+                />
+
+                {/* TOPO: Degradê com Categoria, Cliente e Nome da Tarefa */}
+                <div className="relative z-10 p-1.5 pt-2 sm:p-4 sm:pt-5 bg-gradient-to-b from-[#0b1329]/95 via-[#0b1329]/75 to-transparent space-y-1 sm:space-y-1.5 pointer-events-none">
+                  <div className="flex items-center justify-between gap-1 sm:gap-2">
+                    <span className="px-1.5 sm:px-2.5 py-0.5 rounded-full text-[8px] sm:text-[10px] font-bold uppercase tracking-wider bg-white/20 text-white backdrop-blur-md truncate max-w-full">
+                      {catName || 'Post'}
+                    </span>
+                    {task.comments_count ? (
+                      <span className="hidden sm:flex items-center gap-1 text-[11px] font-semibold text-white/90 bg-black/40 px-2 py-0.5 rounded-full backdrop-blur-md shrink-0">
+                        <MessageSquare size={12} /> {task.comments_count}
+                      </span>
+                    ) : null}
+                  </div>
+                  <h4 className="text-[10px] sm:text-sm md:text-base font-bold text-white line-clamp-1 sm:line-clamp-2 leading-tight drop-shadow-md">
+                    {task.name}
+                  </h4>
+                  {clientLabel && (
+                    <p className="hidden sm:block text-[11px] text-blue-200/90 font-medium truncate">
+                      {clientLabel}
+                    </p>
+                  )}
+                </div>
+
+                {/* BASE: Degradê com Status e Data Final */}
+                <div className="relative z-10 p-1.5 pb-2 sm:p-4 sm:pb-5 bg-gradient-to-t from-[#0b1329]/95 via-[#0b1329]/80 to-transparent space-y-1 sm:space-y-2 pointer-events-none">
+                  <div className="flex items-center justify-between gap-1 sm:gap-2 flex-wrap">
+                    <span className={cn('px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[8px] sm:text-[11px] font-bold border backdrop-blur-md shadow-xs truncate max-w-full', badge)}>
+                      {task.status}
+                    </span>
+                    <span className={cn('hidden sm:flex items-center gap-1.5 text-xs font-bold drop-shadow-sm', isOverdue ? 'text-red-400' : 'text-white/90')}>
+                      <CalendarIcon size={13} className={isOverdue ? 'text-red-400' : 'text-blue-300'} />
+                      {formatDate(task.delivery_date)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* ======================================================== */}
       {/* TASK DETAIL MODAL / DRAWER                               */}

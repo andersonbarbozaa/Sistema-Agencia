@@ -295,3 +295,31 @@ export function extractMediaFileName(url: string, mediaType?: MediaType | string
     return fallback;
   }
 }
+
+const SIGNED_URL_PARAM_REGEX = /[?&](X-Amz-|Signature=|Expires=|GoogleAccessId=|token=|sv=|sig=)/i;
+
+/**
+ * Appends a cache-busting query parameter to non-signed HTTP(S) media URLs
+ * so updated images at the same link are never served stale by the browser cache.
+ */
+export function withMediaCacheBust(url: string, cacheKey?: string | number | null): string {
+  if (!url || !cacheKey) return url;
+  const trimmed = url.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    SIGNED_URL_PARAM_REGEX.test(trimmed)
+  ) {
+    return url;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return url;
+    parsed.searchParams.set('_cb', String(cacheKey));
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}

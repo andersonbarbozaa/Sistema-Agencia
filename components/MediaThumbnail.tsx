@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileText, Film, Image as ImageIcon } from 'lucide-react';
-import { detectMediaType, getDropboxDirectUrl, getEmbedInfo, getGoogleDriveFileId } from '@/lib/media';
+import { detectMediaType, getDropboxDirectUrl, getEmbedInfo, getGoogleDriveFileId, withMediaCacheBust } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
 interface MediaThumbnailProps {
@@ -11,6 +11,7 @@ interface MediaThumbnailProps {
   title?: string;
   variant?: 'card' | 'compact';
   className?: string;
+  cacheKey?: string | number | null;
 }
 
 export default function MediaThumbnail({
@@ -19,16 +20,19 @@ export default function MediaThumbnail({
   title = 'Mídia da Tarefa',
   variant = 'card',
   className,
+  cacheKey,
 }: MediaThumbnailProps) {
   const [imgAttempt, setImgAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const mountVersion = useMemo(() => Date.now(), []);
+  const effectiveCacheKey = cacheKey || mountVersion;
 
   useEffect(() => {
     setImgAttempt(0);
     setFailed(false);
     setVideoFailed(false);
-  }, [url, mediaType]);
+  }, [url, mediaType, cacheKey]);
 
   const isCompact = variant === 'compact';
 
@@ -185,7 +189,7 @@ export default function MediaThumbnail({
       )}
     >
       <img
-        src={currentSrc}
+        src={withMediaCacheBust(currentSrc, effectiveCacheKey)}
         alt={title}
         referrerPolicy="no-referrer"
         draggable={false}
