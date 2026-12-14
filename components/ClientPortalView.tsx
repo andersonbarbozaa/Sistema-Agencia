@@ -1436,66 +1436,67 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
           </div>
 
           {/* Toggle View: Lista vs Kanban */}
-          <div className="flex items-center gap-2 self-end lg:self-auto">
+          <div className="flex items-center gap-2 w-full lg:w-auto">
             <span className="text-xs text-gray-400 font-medium hidden sm:inline">Visualização:</span>
-            <div className="bg-gray-100 p-1 rounded-xl flex items-center gap-1 border border-gray-200/60">
+            <div className="bg-gray-100 p-1 rounded-xl flex items-center justify-between sm:justify-start w-full sm:w-auto max-w-full gap-0.5 sm:gap-1 border border-gray-200/60">
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all',
+                  'px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all min-w-0',
                   viewMode === 'list'
                     ? 'bg-white text-blue-600 shadow-xs'
                     : 'text-gray-500 hover:text-gray-800'
                 )}
                 title="Visualização em Lista"
               >
-                <LayoutList size={15} />
-                <span>Lista</span>
+                <LayoutList size={14} className="shrink-0 sm:w-[15px] sm:h-[15px]" />
+                <span className="truncate">Lista</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('kanban')}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all',
+                  'px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all min-w-0',
                   viewMode === 'kanban'
                     ? 'bg-white text-blue-600 shadow-xs'
                     : 'text-gray-500 hover:text-gray-800'
                 )}
                 title="Visualização em Kanban"
               >
-                <Kanban size={15} />
-                <span>Kanban</span>
+                <Kanban size={14} className="shrink-0 sm:w-[15px] sm:h-[15px]" />
+                <span className="truncate">Kanban</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all',
+                  'px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all min-w-0',
                   viewMode === 'grid'
                     ? 'bg-white text-blue-600 shadow-xs'
                     : 'text-gray-500 hover:text-gray-800'
                 )}
                 title="Visualização em Grade"
               >
-                <LayoutGrid size={15} />
-                <span>Grade</span>
+                <LayoutGrid size={14} className="shrink-0 sm:w-[15px] sm:h-[15px]" />
+                <span className="truncate">Grade</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setViewMode('feed')}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all',
+                  'px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition-all min-w-0',
                   viewMode === 'feed'
                     ? 'bg-white text-pink-600 shadow-xs'
                     : 'text-gray-500 hover:text-gray-800'
                 )}
                 title="Visualização em Feed Instagram (Formato 4x5)"
               >
-                <InstagramIcon size={15} className={viewMode === 'feed' ? 'text-pink-600' : ''} />
-                <span>Feed Instagram</span>
+                <InstagramIcon size={14} className={cn('shrink-0 sm:w-[15px] sm:h-[15px]', viewMode === 'feed' ? 'text-pink-600' : '')} />
+                <span className="hidden sm:inline">Feed Instagram</span>
+                <span className="sm:hidden truncate">Instagram</span>
               </button>
             </div>
           </div>

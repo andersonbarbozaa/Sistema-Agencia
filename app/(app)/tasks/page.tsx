@@ -2160,47 +2160,47 @@ export default function TasksPage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full lg:w-auto">
           <span className="text-xs text-gray-400 font-medium">
             {filteredTasks.length} {filteredTasks.length === 1 ? 'tarefa' : 'tarefas'}
           </span>
 
           {/* View Mode switcher */}
-          <div className="flex items-center bg-gray-100 p-1 rounded-xl">
+          <div className="flex items-center justify-between sm:justify-start w-full sm:w-auto max-w-full bg-gray-100 p-1 rounded-xl gap-0.5 sm:gap-1">
             <button
               onClick={() => setViewMode('list')}
               className={cn(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                'flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all min-w-0',
                 viewMode === 'list' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
               )}
             >
-              <List size={14} />
-              Lista
+              <List size={14} className="shrink-0" />
+              <span className="truncate">Lista</span>
             </button>
             <button
               onClick={() => setViewMode('kanban')}
               className={cn(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                'flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all min-w-0',
                 viewMode === 'kanban' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
               )}
             >
-              <Kanban size={14} />
-              Kanban
+              <Kanban size={14} className="shrink-0" />
+              <span className="truncate">Kanban</span>
             </button>
             <button
               onClick={() => setViewMode('grid')}
               className={cn(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                'flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all min-w-0',
                 viewMode === 'grid' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
               )}
             >
-              <LayoutGrid size={14} />
-              Grade
+              <LayoutGrid size={14} className="shrink-0" />
+              <span className="truncate">Grade</span>
             </button>
             <button
               onClick={() => setViewMode('feed')}
               className={cn(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                'flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all min-w-0',
                 viewMode === 'feed' ? 'bg-white text-pink-600 shadow-sm' : 'text-gray-500 hover:text-gray-800'
               )}
               title="Visualização em Feed Instagram (Formato 4x5)"
@@ -2214,7 +2214,7 @@ export default function TasksPage() {
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className={viewMode === 'feed' ? 'text-pink-600' : ''}
+                className={cn('shrink-0', viewMode === 'feed' ? 'text-pink-600' : '')}
                 aria-hidden="true"
               >
                 <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
@@ -2222,7 +2222,7 @@ export default function TasksPage() {
                 <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
               </svg>
               <span className="hidden sm:inline">Feed Instagram</span>
-              <span className="sm:hidden">Instagram</span>
+              <span className="sm:hidden truncate">Instagram</span>
             </button>
           </div>
         </div>
