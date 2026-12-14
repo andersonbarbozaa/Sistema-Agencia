@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import {
   Users,
   User,
@@ -1480,12 +1481,199 @@ export default function ClientsPage() {
               )}
 
               {/* TAB 3: TAREFAS */}
-              {activeTab === 'tasks' && (
-                <div>
-                  <h4 className="font-bold text-gray-800 mb-3">Tarefas deste Cliente</h4>
-                  <p className="text-gray-500">Total de tarefas cadastradas: {clientSummary?.total_tasks || 0}</p>
-                </div>
-              )}
+              {activeTab === 'tasks' && (() => {
+                const allTasks: any[] = clientSummary?.client_tasks || [];
+                const counts = clientSummary?.task_status_counts || {};
+                const normalizeStatus = (s: string) =>
+                  (s || 'Não iniciada')
+                    .toLowerCase()
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .trim();
+
+                const filterOptions = [
+                  { key: '', label: 'Todas', count: allTasks.length },
+                  { key: 'pre-producao', label: 'Pré-produção', count: counts.pre_producao || 0 },
+                  { key: 'nao iniciada', label: 'Não iniciada', count: counts.nao_iniciada || 0 },
+                  { key: 'em producao', label: 'Em produção', count: counts.em_producao || 0 },
+                  { key: 'em aprovacao', label: 'Em aprovação', count: counts.em_aprovacao || 0 },
+                  { key: 'em alteracao', label: 'Em alteração', count: counts.em_alteracao || 0 },
+                  { key: 'aprovada', label: 'Aprovada', count: counts.aprovada || 0 },
+                  { key: 'concluida', label: 'Concluída', count: counts.concluida || 0 },
+                  { key: 'atrasadas', label: 'Atrasadas', count: counts.atrasadas || 0 },
+                ];
+
+                const filteredTasks = allTasks.filter((t) => {
+                  if (!clientTaskStatusFilter) return true;
+                  if (clientTaskStatusFilter === 'atrasadas') return Boolean(t.is_overdue);
+                  const st = normalizeStatus(t.status);
+                  if (clientTaskStatusFilter === 'em alteracao') {
+                    return st === 'em alteracao' || st === 'em revisao';
+                  }
+                  if (clientTaskStatusFilter === 'concluida') {
+                    return st === 'concluida' || st === 'finalizada';
+                  }
+                  return st === clientTaskStatusFilter;
+                });
+
+                const getStatusBadgeClass = (status: string) => {
+                  const st = normalizeStatus(status);
+                  if (st === 'concluida' || st === 'finalizada') return 'bg-emerald-100 text-emerald-800';
+                  if (st === 'aprovada') return 'bg-teal-100 text-teal-800';
+                  if (st === 'em aprovacao') return 'bg-purple-100 text-purple-800';
+                  if (st === 'em alteracao' || st === 'em revisao') return 'bg-amber-100 text-amber-800';
+                  if (st === 'em producao') return 'bg-blue-100 text-blue-800';
+                  if (st === 'pre-producao' || st === 'pre producao') return 'bg-indigo-100 text-indigo-800';
+                  return 'bg-gray-100 text-gray-700';
+                };
+
+                return (
+                  <div className="space-y-4">
+                    {/* Resumo numérico */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="p-3 bg-gray-50 rounded-xl">
+                        <span className="text-gray-500 font-medium">Total de Tarefas:</span>
+                        <p className="text-base font-bold text-gray-900 mt-1">
+                          {clientSummary?.total_tasks ?? allTasks.length}
+                        </p>
+                      </div>
+                      <div className="p-3 bg-blue-50 rounded-xl">
+                        <span className="text-blue-700 font-medium">Pendentes:</span>
+                        <p className="text-base font-bold text-blue-700 mt-1">
+                          {clientSummary?.pending_tasks ?? 0}
+                        </p>
+                      </div>
+                      <div className="p-3 bg-emerald-50 rounded-xl">
+                        <span className="text-emerald-700 font-medium">Concluídas:</span>
+                        <p className="text-base font-bold text-emerald-700 mt-1">
+                          {clientSummary?.completed_tasks ?? 0}
+                        </p>
+                      </div>
+                      <div className="p-3 bg-red-50 rounded-xl">
+                        <span className="text-red-700 font-medium">Atrasadas:</span>
+                        <p className="text-base font-bold text-red-700 mt-1">
+                          {counts.atrasadas ?? 0}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Filtros por status */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {filterOptions
+                        .filter((opt) => opt.key === '' || opt.count > 0)
+                        .map((opt) => (
+                          <button
+                            key={opt.key || 'all'}
+                            type="button"
+                            onClick={() => setClientTaskStatusFilter(opt.key)}
+                            className={cn(
+                              'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors border',
+                              clientTaskStatusFilter === opt.key
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                            )}
+                          >
+                            {opt.label} ({opt.count})
+                          </button>
+                        ))}
+                    </div>
+
+                    {/* Lista de Tarefas */}
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <h4 className="font-bold text-gray-800">Tarefas deste Cliente</h4>
+                        <Link
+                          href="/tasks"
+                          className="text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                        >
+                          <span>Ir para Tarefas</span>
+                          <ExternalLink size={11} />
+                        </Link>
+                      </div>
+
+                      {loadingSummary ? (
+                        <div className="p-6 text-center text-gray-400 border border-gray-200 rounded-xl">
+                          Carregando tarefas do cliente...
+                        </div>
+                      ) : filteredTasks.length === 0 ? (
+                        <div className="p-6 text-center text-gray-400 border border-gray-200 rounded-xl">
+                          {allTasks.length === 0
+                            ? 'Nenhuma tarefa cadastrada para este cliente.'
+                            : 'Nenhuma tarefa encontrada com o filtro selecionado.'}
+                        </div>
+                      ) : (
+                        <div className="border border-gray-200 rounded-xl overflow-hidden divide-y divide-gray-100">
+                          {filteredTasks.map((task: any) => (
+                            <Link
+                              key={task.id}
+                              href={`/tasks?id=${task.id}`}
+                              className="p-3 flex items-center justify-between gap-3 hover:bg-gray-50 transition-colors"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-semibold text-gray-800 truncate">
+                                    {task.name || task.title}
+                                  </p>
+                                  {task.category_name && (
+                                    <span
+                                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-700"
+                                      style={
+                                        task.category_color
+                                          ? {
+                                              backgroundColor: `${task.category_color}20`,
+                                              color: task.category_color,
+                                            }
+                                          : undefined
+                                      }
+                                    >
+                                      {task.category_name}
+                                    </span>
+                                  )}
+                                  {task.is_overdue && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700">
+                                      Atrasada
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-3 mt-1 text-[11px] text-gray-400 flex-wrap">
+                                  {(task.delivery_date || task.due_date) && (
+                                    <span className="flex items-center gap-1">
+                                      <Calendar size={11} />
+                                      Entrega: {formatDate(task.delivery_date || task.due_date)}
+                                    </span>
+                                  )}
+                                  {task.checklist_total > 0 && (
+                                    <span className="flex items-center gap-1">
+                                      <CheckSquare size={11} />
+                                      {task.checklist_completed}/{task.checklist_total}
+                                    </span>
+                                  )}
+                                  {Number(task.value) > 0 && (
+                                    <span className="font-medium text-gray-600">
+                                      {formatCurrency(Number(task.value))}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="shrink-0 flex items-center gap-2">
+                                <span
+                                  className={cn(
+                                    'text-[10px] font-bold px-2 py-0.5 rounded-full',
+                                    getStatusBadgeClass(task.status)
+                                  )}
+                                >
+                                  {task.status || 'Não iniciada'}
+                                </span>
+                                <ExternalLink size={13} className="text-gray-400" />
+                              </div>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Footer */}
