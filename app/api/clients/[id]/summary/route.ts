@@ -31,34 +31,64 @@ export async function GET(request: Request, { params }: RouteContext) {
     const db = await getDb();
 
     // Verify client exists (fallback gracefully if virtual/user client)
-    const client = (await db
-      .prepare('SELECT id, name FROM clients WHERE id = ?')
-      .bind(id)
-      .first()) || { id, name: 'Cliente' };
+    let client: any = { id, name: 'Cliente' };
+    try {
+      const foundClient = await db
+        .prepare('SELECT id, name, email FROM clients WHERE id = ?')
+        .bind(id)
+        .first<any>();
+      if (foundClient) client = foundClient;
+    } catch {}
 
     // ── Client Tasks & Status Counts ────────────────────────────────────────
     // Tasks are linked directly via t.client_id (or via project p.client_id)
-    const clientTasksResult = await db
-      .prepare(
-        `SELECT t.*,
-                tc.name as category_name,
-                tc.color as category_color,
-                u.name as created_by_name,
-                (SELECT COUNT(*) FROM task_media_links WHERE task_id = t.id) as media_links_count,
-                (SELECT COUNT(*) FROM task_comments WHERE task_id = t.id) as comments_count,
-                (SELECT status FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_status,
-                (SELECT id FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_id
-         FROM tasks t
-         LEFT JOIN task_categories tc ON t.category_id = tc.id
-         LEFT JOIN users u ON t.created_by = u.id
-         LEFT JOIN projects p ON t.project_id = p.id
-         WHERE t.client_id = ? OR p.client_id = ?
-         ORDER BY COALESCE(t.delivery_date, t.created_at) DESC, t.created_at DESC`
-      )
-      .bind(id, id)
-      .all<any>();
-
-    const rawClientTasks = clientTasksResult.results ?? [];
+    let rawClientTasks: any[] = [];
+    try {
+      const clientTasksResult = await db
+        .prepare(
+          `SELECT t.*,
+                  COALESCE(
+                    tc.name,
+                    (SELECT tc2.name FROM task_categories tc2 WHERE lower(tc2.name) = lower(t.category_id) LIMIT 1),
+                    t.category_id
+                  ) as category_name,
+                  COALESCE(
+                    tc.color,
+                    (SELECT tc2.color FROM task_categories tc2 WHERE lower(tc2.name) = lower(t.category_id) LIMIT 1)
+                  ) as category_color,
+                  u.name as created_by_name,
+                  (SELECT COUNT(*) FROM task_media_links WHERE task_id = t.id) as media_links_count,
+                  (SELECT COUNT(*) FROM task_comments WHERE task_id = t.id) as comments_count,
+                  (SELECT status FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_status,
+                  (SELECT id FROM financial_transactions WHERE task_id = t.id AND type = 'Entrada' LIMIT 1) as financial_id
+           FROM tasks t
+           LEFT JOIN task_categories tc ON t.category_id = tc.id
+           LEFT JOIN users u ON t.created_by = u.id
+           LEFT JOIN projects p ON t.project_id = p.id
+           WHERE t.client_id = ? OR p.client_id = ?
+           ORDER BY COALESCE(t.delivery_date, t.created_at) DESC, t.created_at DESC`
+        )
+        .bind(id, id)
+        .all<any>();
+      rawClientTasks = clientTasksResult.results ?? [];
+    } catch (tasksQueryErr) {
+      console.error('[GET /api/clients/[id]/summary] Primary tasks query failed, falling back:', tasksQueryErr);
+      try {
+        const fallbackResult = await db
+          .prepare(
+            `SELECT t.*
+             FROM tasks t
+             WHERE t.client_id = ?
+             ORDER BY t.created_at DESC`
+          )
+          .bind(id)
+          .all<any>();
+        rawClientTasks = fallbackResult.results ?? [];
+      } catch (fallbackErr) {
+        console.error('[GET /api/clients/[id]/summary] Fallback tasks query failed:', fallbackErr);
+        rawClientTasks = [];
+      }
+    }
 
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -133,49 +163,61 @@ export async function GET(request: Request, { params }: RouteContext) {
     const pendingTasksCount = Math.max(0, totalTasksCount - completedTasksCount);
 
     // ── Active projects count ───────────────────────────────────────────────
-    const projectStats = await db
-      .prepare(
-        `SELECT COUNT(*) AS active_projects
-         FROM projects
-         WHERE client_id = ? AND status = 'ativo'`
-      )
-      .bind(id)
-      .first() as Record<string, number> | null;
+    let projectStats: Record<string, number> | null = null;
+    try {
+      projectStats = await db
+        .prepare(
+          `SELECT COUNT(*) AS active_projects
+           FROM projects
+           WHERE client_id = ? AND status = 'ativo'`
+        )
+        .bind(id)
+        .first() as Record<string, number> | null;
+    } catch {}
 
     // ── Financial stats ─────────────────────────────────────────────────────
-    const revenueStats = await db
-      .prepare(
-        `SELECT
-           COALESCE(SUM(amount), 0)                                               AS total_revenue,
-           COALESCE(SUM(CASE WHEN status = 'Pendente' THEN amount ELSE 0 END), 0) AS pending_revenue
-         FROM financial_transactions
-         WHERE client_id = ? AND type = 'Entrada'`
-      )
-      .bind(id)
-      .first() as Record<string, number> | null;
+    let revenueStats: Record<string, number> | null = null;
+    try {
+      revenueStats = await db
+        .prepare(
+          `SELECT
+             COALESCE(SUM(amount), 0)                                               AS total_revenue,
+             COALESCE(SUM(CASE WHEN status = 'Pendente' THEN amount ELSE 0 END), 0) AS pending_revenue
+           FROM financial_transactions
+           WHERE client_id = ? AND type = 'Entrada'`
+        )
+        .bind(id)
+        .first() as Record<string, number> | null;
+    } catch {}
 
     // ── Recent transactions (last 5) ────────────────────────────────────────
-    const recentTransactions = await db
-      .prepare(
-        `SELECT id, description, amount, type, status, created_at
-         FROM financial_transactions
-         WHERE client_id = ?
-         ORDER BY created_at DESC
-         LIMIT 5`
-      )
-      .bind(id)
-      .all();
+    let recentTransactions: { results?: any[] } = { results: [] };
+    try {
+      recentTransactions = await db
+        .prepare(
+          `SELECT id, description, amount, type, status, created_at
+           FROM financial_transactions
+           WHERE client_id = ?
+           ORDER BY created_at DESC
+           LIMIT 5`
+        )
+        .bind(id)
+        .all();
+    } catch {}
 
     // ── Active contracts ────────────────────────────────────────────────────
-    const activeContracts = await db
-      .prepare(
-        `SELECT id, title, value, start_date, end_date, status
-         FROM contracts
-         WHERE client_id = ? AND status = 'ativo'
-         ORDER BY start_date DESC`
-      )
-      .bind(id)
-      .all();
+    let activeContracts: { results?: any[] } = { results: [] };
+    try {
+      activeContracts = await db
+        .prepare(
+          `SELECT id, title, value, start_date, end_date, status
+           FROM contracts
+           WHERE client_id = ? AND status = 'ativo'
+           ORDER BY start_date DESC`
+        )
+        .bind(id)
+        .all();
+    } catch {}
 
     return NextResponse.json({
       data: {

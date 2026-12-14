@@ -549,6 +549,7 @@ export default function ClientsPage() {
     setSelectedClient(client);
     setActiveTab(initialTab);
     setClientTaskStatusFilter('');
+    setClientSummary(null);
     if (typeof window !== 'undefined') {
       try {
         sessionStorage.setItem('agencia_clients_selected_id', client.id);
@@ -557,36 +558,108 @@ export default function ClientsPage() {
     fetchPortalUsers(client.id);
     try {
       setLoadingSummary(true);
-      const res = await fetch(`/api/clients/${client.id}/summary`);
+      const res = await fetch(`/api/clients/${encodeURIComponent(client.id)}/summary`, { cache: 'no-store' });
+      let d: any = {};
       if (res.ok) {
         const json = await res.json();
-        const d = json.data || json;
-        const clientTasksList = d.client_tasks ?? d.tasks?.list ?? [];
-        const statusCounts = d.task_status_counts ?? d.tasks?.status_counts ?? {
-          nao_iniciada: 0,
-          em_producao: 0,
-          em_aprovacao: 0,
-          em_alteracao: 0,
-          aprovada: 0,
-          concluida: 0,
-          atrasadas: 0,
-        };
-        setClientSummary({
-          ...d,
-          total_revenue: d.revenue?.total ?? d.total_revenue ?? 0,
-          received_revenue: Math.max(0, (d.revenue?.total ?? 0) - (d.revenue?.pending ?? 0)),
-          pending_revenue: d.revenue?.pending ?? d.pending_revenue ?? 0,
-          active_contracts_count: d.active_contracts?.length ?? d.active_contracts_count ?? 0,
-          total_tasks: d.tasks?.total ?? d.total_tasks ?? clientTasksList.length,
-          pending_tasks: d.tasks?.pending ?? d.pending_tasks ?? 0,
-          completed_tasks: d.tasks?.completed ?? d.completed_tasks ?? 0,
-          active_projects: d.projects?.active ?? d.active_projects ?? 0,
-          recent_transactions: d.recent_transactions ?? [],
-          active_contracts: d.active_contracts ?? [],
-          client_tasks: clientTasksList,
-          task_status_counts: statusCounts,
-        });
+        d = json.data || json;
       }
+
+      let clientTasksList: any[] = d.client_tasks ?? d.tasks?.list ?? [];
+      let statusCounts: any = d.task_status_counts ?? d.tasks?.status_counts ?? {
+        pre_producao: 0,
+        nao_iniciada: 0,
+        em_producao: 0,
+        em_aprovacao: 0,
+        em_alteracao: 0,
+        aprovada: 0,
+        concluida: 0,
+        atrasadas: 0,
+      };
+      let totalTasks = d.tasks?.total ?? d.total_tasks ?? clientTasksList.length;
+      let pendingTasks = d.tasks?.pending ?? d.pending_tasks ?? 0;
+      let completedTasks = d.tasks?.completed ?? d.completed_tasks ?? 0;
+
+      // Fallback: if /summary failed or returned 0 tasks, query /api/tasks directly for this client
+      if (!res.ok || clientTasksList.length === 0) {
+        try {
+          const tasksRes = await fetch(`/api/tasks?client_id=${encodeURIComponent(client.id)}&limit=500`, { cache: 'no-store' });
+          if (tasksRes.ok) {
+            const tasksJson = await tasksRes.json();
+            const rawTasks: any[] = tasksJson.tasks || tasksJson.data || [];
+            if (rawTasks.length > 0) {
+              const now = new Date();
+              const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+              const computedCounts = {
+                pre_producao: 0,
+                nao_iniciada: 0,
+                em_producao: 0,
+                em_aprovacao: 0,
+                em_alteracao: 0,
+                aprovada: 0,
+                concluida: 0,
+                atrasadas: 0,
+              };
+              clientTasksList = rawTasks.map((t: any) => {
+                const st = (t.status || 'Não iniciada').trim().toLowerCase();
+                if (st === 'pré-produção' || st === 'pre-producao' || st === 'pré produção' || st === 'pre producao') computedCounts.pre_producao++;
+                else if (st === 'não iniciada' || st === 'nao iniciada') computedCounts.nao_iniciada++;
+                else if (st === 'em produção' || st === 'em producao') computedCounts.em_producao++;
+                else if (st === 'em aprovação' || st === 'em aprovacao') computedCounts.em_aprovacao++;
+                else if (st === 'em alteração' || st === 'em alteracao' || st === 'em revisão' || st === 'em revisao') computedCounts.em_alteracao++;
+                else if (st === 'aprovada') computedCounts.aprovada++;
+                else if (st === 'concluída' || st === 'concluida' || st === 'finalizada') computedCounts.concluida++;
+
+                let isOverdue = Boolean(t.is_overdue);
+                if (!isOverdue && (t.delivery_date || t.due_date)) {
+                  const isConcluded = st.includes('conclu') || st.includes('aprovad');
+                  if (!isConcluded) {
+                    const [y, m, day] = String(t.delivery_date || t.due_date).split('T')[0].split('-').map(Number);
+                    if (y && m && day) {
+                      const delivery = new Date(y, m - 1, day);
+                      isOverdue = delivery.getTime() < today.getTime();
+                    }
+                  }
+                }
+                if (isOverdue) computedCounts.atrasadas++;
+
+                const checklist = Array.isArray(t.checklist) ? t.checklist : [];
+                return {
+                  ...t,
+                  title: t.name || t.title,
+                  due_date: t.delivery_date || t.due_date,
+                  is_overdue: isOverdue,
+                  checklist,
+                  checklist_total: t.checklist_total ?? checklist.length,
+                  checklist_completed: t.checklist_completed ?? checklist.filter((i: any) => i && i.completed).length,
+                };
+              });
+              statusCounts = computedCounts;
+              totalTasks = clientTasksList.length;
+              completedTasks = computedCounts.concluida;
+              pendingTasks = Math.max(0, totalTasks - completedTasks);
+            }
+          }
+        } catch (fallbackErr) {
+          console.error('Fallback /api/tasks error:', fallbackErr);
+        }
+      }
+
+      setClientSummary({
+        ...d,
+        total_revenue: d.revenue?.total ?? d.total_revenue ?? 0,
+        received_revenue: Math.max(0, (d.revenue?.total ?? 0) - (d.revenue?.pending ?? 0)),
+        pending_revenue: d.revenue?.pending ?? d.pending_revenue ?? 0,
+        active_contracts_count: d.active_contracts?.length ?? d.active_contracts_count ?? 0,
+        total_tasks: totalTasks,
+        pending_tasks: pendingTasks,
+        completed_tasks: completedTasks,
+        active_projects: d.projects?.active ?? d.active_projects ?? 0,
+        recent_transactions: d.recent_transactions ?? [],
+        active_contracts: d.active_contracts ?? [],
+        client_tasks: clientTasksList,
+        task_status_counts: statusCounts,
+      });
     } catch (err) {
       console.error(err);
     } finally {
