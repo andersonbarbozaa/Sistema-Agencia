@@ -602,7 +602,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
       const res = await fetch(`/api/tasks/${cleanId}`);
       if (selectedTaskIdRef.current !== cleanId) return;
       if (res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (selectedTaskIdRef.current !== cleanId) return;
         const detailObj = data.task || data.data;
         const normalizedMedia = detailObj?.media || detailObj?.media_links || [];
@@ -704,7 +704,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         const updatedStatus =
@@ -2548,7 +2548,7 @@ export default function ClientPortalView({ initialTasks = [], user, counts, mode
                                       </span>
                                       <span>{formatDate(comment.created_at)}</span>
                                     </div>
-                                    <p className="whitespace-pre-wrap">{comment.content}</p>
+                                    <p className="whitespace-pre-wrap">{comment.content || comment.comment}</p>
                                   </div>
                                 );
                               })

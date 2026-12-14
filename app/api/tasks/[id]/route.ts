@@ -131,7 +131,7 @@ export async function GET(request: Request, { params }: RouteParams) {
       .all<any>();
 
     // Comments
-    const { results: comments } = await db
+    const { results: rawComments } = await db
       .prepare(`
         SELECT tc.*, u.name as user_name, u.avatar_url as user_avatar
         FROM task_comments tc
@@ -141,6 +141,11 @@ export async function GET(request: Request, { params }: RouteParams) {
       `)
       .bind(cleanId)
       .all<any>();
+
+    const comments = (rawComments || []).map((c: any) => ({
+      ...c,
+      content: c.content ?? c.comment ?? '',
+    }));
 
     // Media links
     const { results: mediaLinks } = await db

@@ -26,9 +26,14 @@ export async function GET(request: Request, { params }: RouteParams) {
         ORDER BY c.created_at ASC
       `)
       .bind(taskId)
-      .all();
+      .all<any>();
 
-    return NextResponse.json({ comments: comments.results || [] });
+    const normalizedComments = (comments.results || []).map((c: any) => ({
+      ...c,
+      content: c.content ?? c.comment ?? '',
+    }));
+
+    return NextResponse.json({ comments: normalizedComments });
   } catch (err: any) {
     return NextResponse.json({ error: 'Erro ao buscar comentários' }, { status: 500 });
   }
@@ -51,24 +56,56 @@ export async function POST(request: Request, { params }: RouteParams) {
     }
 
     // Check task existence
-    const task = await db.prepare('SELECT * FROM tasks WHERE id = ?').bind(taskId).first<any>();
+    const cleanId = taskId.toString().replace(/^task-/, '');
+    const task = await db
+      .prepare(`
+        SELECT t.*, p.client_id as project_client_id
+        FROM tasks t
+        LEFT JOIN projects p ON t.project_id = p.id
+        WHERE t.id = ? OR t.id = ? OR t.id = ?
+      `)
+      .bind(cleanId, taskId, `task_${cleanId}`)
+      .first<any>();
     if (!task) {
       return NextResponse.json({ error: 'Tarefa não encontrada.' }, { status: 404 });
     }
 
-    // Role check: client can only comment on own task
-    if (user.role === 'CLIENTE' && task.client_id !== user.client_id) {
-      return NextResponse.json({ error: 'Sem permissão.' }, { status: 403 });
+    const resolvedTaskId = task.id;
+
+    // Role check: client can only comment on own task (direct or via project)
+    if (user.role === 'CLIENTE') {
+      const isOwner = user.client_id
+        ? task.client_id === user.client_id || task.project_client_id === user.client_id
+        : false;
+      if (!isOwner) {
+        const clientMatch = await db
+          .prepare('SELECT id FROM clients WHERE lower(email) = lower(?)')
+          .bind(user.email)
+          .first<{ id: string }>();
+        if (!clientMatch || (task.client_id !== clientMatch.id && task.project_client_id !== clientMatch.id)) {
+          return NextResponse.json({ error: 'Sem permissão.' }, { status: 403 });
+        }
+      }
     }
 
     const commentId = generateId('com');
-    await db
-      .prepare(`
-        INSERT INTO task_comments (id, task_id, user_id, content, type, created_at)
-        VALUES (?, ?, ?, ?, ?, datetime('now'))
-      `)
-      .bind(commentId, taskId, user.id, content.trim(), type)
-      .run();
+    try {
+      await db
+        .prepare(`
+          INSERT INTO task_comments (id, task_id, user_id, content, type, created_at)
+          VALUES (?, ?, ?, ?, ?, datetime('now'))
+        `)
+        .bind(commentId, resolvedTaskId, user.id, content.trim(), type)
+        .run();
+    } catch {
+      await db
+        .prepare(`
+          INSERT INTO task_comments (id, task_id, user_id, comment, type, created_at)
+          VALUES (?, ?, ?, ?, ?, datetime('now'))
+        `)
+        .bind(commentId, resolvedTaskId, user.id, content.trim(), type)
+        .run();
+    }
 
     // If type is approval or change_request, also update task status & history
     if (type === 'approval' || type === 'change_request') {
@@ -81,7 +118,7 @@ export async function POST(request: Request, { params }: RouteParams) {
           SET status = ?, updated_at = datetime('now')
           WHERE id = ?
         `)
-        .bind(newStatus, taskId)
+        .bind(newStatus, resolvedTaskId)
         .run();
 
       const historyId = generateId('thist');
@@ -90,14 +127,14 @@ export async function POST(request: Request, { params }: RouteParams) {
           INSERT INTO task_status_history (id, task_id, user_id, previous_status, new_status, comment, created_at)
           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
         `)
-        .bind(historyId, taskId, user.id, prevStatus, newStatus, content.trim())
+        .bind(historyId, resolvedTaskId, user.id, prevStatus, newStatus, content.trim())
         .run();
     }
 
     // Notify assignees
     const assignees = await db
       .prepare('SELECT user_id FROM task_assignees WHERE task_id = ? AND user_id != ?')
-      .bind(taskId, user.id)
+      .bind(resolvedTaskId, user.id)
       .all<any>();
 
     for (const a of assignees.results || []) {
@@ -107,7 +144,7 @@ export async function POST(request: Request, { params }: RouteParams) {
         message: `${user.name} adicionou feedback na tarefa "${task.name}".`,
         type: type === 'approval' ? 'client_approval' : type === 'change_request' ? 'change_request' : 'comment',
         referenceModule: 'tasks',
-        referenceId: taskId,
+        referenceId: resolvedTaskId,
       });
     }
 
