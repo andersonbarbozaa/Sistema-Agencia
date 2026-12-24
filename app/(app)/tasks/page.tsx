@@ -671,6 +671,14 @@ export default function TasksPage() {
 
   // New Task Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [isCreatingTask, setIsCreatingTask] = useState(false);
+  const creatingTaskRef = useRef(false);
+  const createEmptyMediaLink = () => ({
+    id: 'link_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36),
+    url: '',
+    title: '',
+    media_type: 'other',
+  });
   const [newTask, setNewTask] = useState({
     name: '',
     description: '',
@@ -684,9 +692,7 @@ export default function TasksPage() {
     assignee_ids: [] as string[],
     visibility: 'grupo',
     calendar_id: '',
-    media_url: '',
-    media_type: 'other',
-    media_title: '',
+    media_links: [createEmptyMediaLink()],
     checklist: [] as TaskChecklistItem[],
   });
   const [newChecklistItemText, setNewChecklistItemText] = useState('');
@@ -738,12 +744,13 @@ export default function TasksPage() {
     newTask.delivery_date ||
     newTask.value > 0 ||
     newTask.assignee_ids.length > 0 ||
-    newTask.media_url.trim() ||
+    newTask.media_links.some((m) => m.url.trim() || m.title.trim()) ||
     newTask.checklist.length > 0 ||
     newChecklistItemText.trim()
   );
 
   const handleCloseCreateTaskModal = () => {
+    if (isCreatingTask) return;
     const doClose = () => {
       setShowCreateModal(false);
       setNewChecklistItemText('');
@@ -760,9 +767,7 @@ export default function TasksPage() {
         assignee_ids: [],
         visibility: 'grupo',
         calendar_id: '',
-        media_url: '',
-        media_type: 'other',
-        media_title: '',
+        media_links: [createEmptyMediaLink()],
         checklist: [],
       });
     };
@@ -1238,7 +1243,11 @@ export default function TasksPage() {
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingTaskRef.current || isCreatingTask) return;
     if (!newTask.name || !newTask.client_id) return;
+
+    creatingTaskRef.current = true;
+    setIsCreatingTask(true);
 
     const finalChecklist = [...(newTask.checklist || [])];
     if (newChecklistItemText.trim()) {
@@ -1248,6 +1257,14 @@ export default function TasksPage() {
         completed: false,
       });
     }
+
+    const validMediaLinks = (newTask.media_links || [])
+      .filter((m) => m.url && m.url.trim())
+      .map((m) => ({
+        url: m.url.trim(),
+        title: (m.title || '').trim(),
+        media_type: m.media_type || 'other',
+      }));
 
     try {
       const resolvedStatus =
@@ -1261,6 +1278,7 @@ export default function TasksPage() {
         credentials: 'same-origin',
         body: JSON.stringify({
           ...newTask,
+          media_links: validMediaLinks,
           status: resolvedStatus,
           checklist: finalChecklist,
         }),
@@ -1281,9 +1299,7 @@ export default function TasksPage() {
           visibility: 'grupo',
           calendar_id: '',
           assignee_ids: [],
-          media_url: '',
-          media_type: 'other',
-          media_title: '',
+          media_links: [createEmptyMediaLink()],
           checklist: [],
         });
         // Reload tasks
@@ -1304,6 +1320,9 @@ export default function TasksPage() {
     } catch (err) {
       console.error(err);
       alert('Erro de conexão ao criar tarefa.');
+    } finally {
+      creatingTaskRef.current = false;
+      setIsCreatingTask(false);
     }
   };
 
@@ -4972,62 +4991,127 @@ export default function TasksPage() {
                     </div>
                   )}
 
-                  {/* Link da Mídia (Imagem ou Vídeo) */}
-                  <div className="p-3 bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/40 rounded-xl space-y-2">
-                    <div className="flex items-center justify-between">
+                  {/* Links da Mídia (Imagem, Vídeo ou Referência) */}
+                  <div className="p-3 bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/40 rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
                       <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
                         <Film size={14} className="text-blue-600" />
-                        <span>Link da Imagem ou Vídeo (Opcional)</span>
+                        <span>Links de Imagem ou Vídeo (Opcional)</span>
                       </label>
-                      {newTask.media_url && (
+                      {newTask.media_links.filter((m) => m.url.trim()).length > 0 && (
                         <span className="text-[10px] font-bold text-blue-600 bg-blue-100 dark:bg-blue-900/60 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                          {newTask.media_type === 'video' ? 'Vídeo' : newTask.media_type === 'image' ? 'Imagem' : 'Link'}
+                          {newTask.media_links.filter((m) => m.url.trim()).length} {newTask.media_links.filter((m) => m.url.trim()).length === 1 ? 'link' : 'links'}
                         </span>
                       )}
                     </div>
-                    <input
-                      type="url"
-                      placeholder="Ex: https://youtube.com/..., https://drive.google.com/..., https://.../foto.png"
-                      value={newTask.media_url || ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const detected = detectMediaType(val);
-                        setNewTask({
-                          ...newTask,
-                          media_url: val,
-                          media_type: newTask.media_type === 'other' || !newTask.media_type ? detected : newTask.media_type,
-                        });
-                      }}
-                      className="w-full px-3 py-2 text-xs border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    />
 
-                    {newTask.media_url && (
-                      <div className="grid grid-cols-2 gap-2 pt-1 animate-in fade-in duration-150">
-                        <div>
-                          <label className="block text-[11px] text-gray-500 mb-1">Título do Anexo</label>
-                          <input
-                            type="text"
-                            placeholder="Ex: Vídeo de referência / Arte"
-                            value={newTask.media_title || ''}
-                            onChange={(e) => setNewTask({ ...newTask, media_title: e.target.value })}
-                            className="w-full px-2.5 py-1.5 text-xs border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                          />
+                    <div className="space-y-2.5">
+                      {newTask.media_links.map((link, index) => (
+                        <div
+                          key={link.id}
+                          className="p-2.5 bg-white/80 dark:bg-gray-900/40 border border-blue-100 dark:border-blue-900/40 rounded-xl space-y-2"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="url"
+                              placeholder="Ex: https://youtube.com/..., https://drive.google.com/..., https://.../foto.png"
+                              value={link.url}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const detected = detectMediaType(val);
+                                setNewTask((prev) => ({
+                                  ...prev,
+                                  media_links: prev.media_links.map((item, idx) =>
+                                    idx === index
+                                      ? {
+                                          ...item,
+                                          url: val,
+                                          media_type:
+                                            item.media_type === 'other' || !item.media_type
+                                              ? detected
+                                              : item.media_type,
+                                        }
+                                      : item
+                                  ),
+                                }));
+                              }}
+                              className="flex-1 px-3 py-2 text-xs border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                            />
+                            {newTask.media_links.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewTask((prev) => ({
+                                    ...prev,
+                                    media_links: prev.media_links.filter((_, idx) => idx !== index),
+                                  }))
+                                }
+                                className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors shrink-0"
+                                title="Remover link"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
+
+                          {link.url && (
+                            <div className="grid grid-cols-2 gap-2 pt-0.5 animate-in fade-in duration-150">
+                              <div>
+                                <label className="block text-[11px] text-gray-500 mb-1">Título do Anexo</label>
+                                <input
+                                  type="text"
+                                  placeholder="Ex: Vídeo de referência / Arte"
+                                  value={link.title}
+                                  onChange={(e) =>
+                                    setNewTask((prev) => ({
+                                      ...prev,
+                                      media_links: prev.media_links.map((item, idx) =>
+                                        idx === index ? { ...item, title: e.target.value } : item
+                                      ),
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] text-gray-500 mb-1">Tipo de Mídia</label>
+                                <select
+                                  value={link.media_type || 'other'}
+                                  onChange={(e) =>
+                                    setNewTask((prev) => ({
+                                      ...prev,
+                                      media_links: prev.media_links.map((item, idx) =>
+                                        idx === index ? { ...item, media_type: e.target.value } : item
+                                      ),
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                                >
+                                  <option value="other">Auto-detectar</option>
+                                  <option value="video">Vídeo</option>
+                                  <option value="image">Imagem</option>
+                                  <option value="document">Documento</option>
+                                </select>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                        <div>
-                          <label className="block text-[11px] text-gray-500 mb-1">Tipo de Mídia</label>
-                          <select
-                            value={newTask.media_type || 'other'}
-                            onChange={(e) => setNewTask({ ...newTask, media_type: e.target.value })}
-                            className="w-full px-2.5 py-1.5 text-xs border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                          >
-                            <option value="other">Auto-detectar</option>
-                            <option value="video">Vídeo</option>
-                            <option value="image">Imagem</option>
-                            <option value="document">Documento</option>
-                          </select>
-                        </div>
-                      </div>
-                    )}
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewTask((prev) => ({
+                          ...prev,
+                          media_links: [...prev.media_links, createEmptyMediaLink()],
+                        }))
+                      }
+                      className="w-full py-1.5 px-3 border border-dashed border-blue-300 dark:border-blue-800 hover:border-blue-500 hover:bg-blue-100/50 dark:hover:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Plus size={14} />
+                      <span>Adicionar mais links</span>
+                    </button>
                   </div>
                 </div>
 
@@ -5170,16 +5254,18 @@ export default function TasksPage() {
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
                 <button
                   type="button"
+                  disabled={isCreatingTask}
                   onClick={handleCloseCreateTaskModal}
-                  className="px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 rounded-xl"
+                  className="px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 disabled:opacity-50 rounded-xl"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-xl shadow-sm"
+                  disabled={isCreatingTask}
+                  className="px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl shadow-sm transition-colors"
                 >
-                  Criar Tarefa
+                  {isCreatingTask ? 'Criando...' : 'Criar Tarefa'}
                 </button>
               </div>
             </form>

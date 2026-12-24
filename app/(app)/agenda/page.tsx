@@ -300,6 +300,7 @@ export default function AgendaPage() {
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!newEvent.title || !newEvent.event_date) return;
 
     try {
